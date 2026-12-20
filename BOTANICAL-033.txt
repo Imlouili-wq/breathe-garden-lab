@@ -1,0 +1,29 @@
+Garden Lab 0.3A.3 — Botanical Collection (test build)
+
+Upload the files at the root of breathe-garden-lab, replacing names that already exist.
+Do not change GitHub Pages or Actions settings. GitHub Actions must pass before deploy.
+Do not clear browser data. The previous IndexedDB database and key are unchanged.
+A pre-migration copy is stored as backup-before-botanical-033.
+
+Changed files:
+art.js — new procedural plants, flower shapes, color materials, subtle wind; approved bonsai generators unchanged.
+decor.js — six cached rock variants.
+main.js — plant scale (45–180%), four color choices, persistent seed, contact shading, scaled colliders, legacy migration.
+botanical-state.js — pure migration, scale, and density helpers.
+nature.js — shorter curved grass, integrated edge moss, twig and clover controls.
+terrain.js — filtered procedural sand grain and subtler green variation.
+style.css — palette and scale controls.
+index.html — version label.
+package.json — version and tests.
+art.test.mjs — 20 plant mesh IDs, shared palette geometry, six rocks.
+botanical-state.test.mjs — 3 pure migration tests.
+smoke.mjs — retained selector fix; added color/scale/seed and offline reload test.
+
+Local checks: JS syntax, 6 terrain math tests, 3 migration helper tests passed.
+Three.js/Rapier/Vite install failed (npm registry DNS EAI_AGAIN). Full build,
+geometry tests, WebGL screenshots, IndexedDB browser migration, offline,
+colliders, actual aesthetic quality and device FPS NOT locally verified.
+Procedural 3D meshes, no external GLBs or baked normal maps. The grass and
+edge moss are still lightweight approximations. Existing microdetail updates
+rebuild the instance distribution at the end of a stroke. No architecture,
+water, animals or sand drawing changes. Actual visual acceptance is pending.
