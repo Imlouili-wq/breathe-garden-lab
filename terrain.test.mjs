@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {N,MIN,MAX,sample,sculpt,initialHeight} from './terrain-math.js';
+test('terrain sampling and independent empty terrain',()=>{let h=new Float32Array(N*N).fill(.03);assert.ok(Math.abs(sample(h,0,0)-.03)<1e-6);assert.equal(initialHeight(2,2,true),.03);});
+test('raise and lower obey limits, edge unchanged',()=>{let h=new Float32Array(N*N);for(let i=0;i<100;i++)sculpt(h,0,0,1,.2,'raise');assert.ok(Math.abs(sample(h,0,0)-MAX)<1e-6);assert.equal(sample(h,5,5),0);for(let i=0;i<100;i++)sculpt(h,0,0,1,.2,'lower');assert.ok(Math.abs(sample(h,0,0)-MIN)<1e-6);});
+test('smooth reduces peak; flat returns to original',()=>{let h=new Float32Array(N*N).fill(.03);h[(N*N-1)/2]=.8;sculpt(h,0,0,1,.07,'smooth');assert.ok(sample(h,0,0)<.8);for(let i=0;i<30;i++)sculpt(h,0,0,1,.1,'flat');assert.ok(Math.abs(sample(h,0,0)-.03)<1e-5);assert.ok(h.every(Number.isFinite));});

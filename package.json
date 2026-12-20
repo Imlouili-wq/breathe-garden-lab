@@ -1,0 +1,20 @@
+{
+  "name": "breathe-garden-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build --base=./ && node offline.mjs",
+    "test": "node --test terrain.test.mjs",
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "three": "0.179.1",
+    "@dimforge/rapier3d-compat": "0.19.0"
+  },
+  "devDependencies": {
+    "vite": "6.3.5",
+    "playwright": "1.55.0"
+  }
+}
