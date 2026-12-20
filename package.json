@@ -1,12 +1,12 @@
 {
   "name": "breathe-garden-lab",
-  "version": "0.3.0-alpha.5",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build --base=./ && node offline.mjs",
-    "test": "node --test terrain.test.mjs botanical-state.test.mjs art.test.mjs",
+    "test": "node --test terrain.test.mjs botanical-state.test.mjs art.test.mjs water-state.test.mjs water-art.test.mjs",
     "smoke": "node smoke.mjs"
   },
   "dependencies": {
