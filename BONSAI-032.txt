@@ -1,0 +1,4 @@
+Garden Lab 0.3A.2 — test patch for 0.3A.1
+Upload all files in this archive to repository root. Existing workflow unchanged.
+Classic and Signature share geometry across four palettes. Old bonsaiClassic maps to bonsai; backup stored before loading previous save. No database deletion.
+Local checks: JS syntax, six terrain tests. Three.js geometry tests, shader compilation, browser smoke and iPhone performance not run locally. Procedural meshes, no GLB or baked normal maps. Color selector applies to new placement; existing instances retain saved variant. No global lighting changes.
