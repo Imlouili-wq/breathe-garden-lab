@@ -1,0 +1,5 @@
+Garden Lab 0.3A.4 — Visual Polish (test patch)
+Upload the seven files in this archive to the existing repository root. Do not delete other files.
+Changed: art.js, main.js, nature.js, terrain.js, index.html, package.json.
+Procedural curved leaf meshes, revised five tree forms, flower proportions, softer terrain color interpolation, grass tips, edge moss and contact shadows. Existing IDs and storage schema retained. Bonsai source unchanged.
+Verified: JS syntax, 9 terrain/state tests. Three.js geometry tests, browser build, actual visual comparison and FPS not verified locally. No GLB or real rendered previews included. This is a test patch, not a visually approved final build.
