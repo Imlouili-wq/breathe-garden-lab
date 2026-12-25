@@ -100,6 +100,7 @@ export function reconcile(h, state, next) {
       const q = {
         ...makePond(used ? next() : p.id, level),
         flow: p.flow,
+        clarity: p.clarity ?? 0.55,
         color: p.color,
         bank: p.bank,
       };

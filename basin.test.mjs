@@ -71,3 +71,30 @@ test("legacy pond baked once, can be drained without modifying relief", () => {
   s.ponds = [];
   assert.deepEqual(h, saved);
 });
+test("two clarity settings survive reflow, independent edits and serialization", () => {
+  const h = terrain(),
+    s = hydrate();
+  s.ponds = [fill(h, 1.4, 0, 3), fill(h, -1.4, 0, 4)];
+  s.ponds[0].clarity = 0;
+  s.ponds[1].clarity = 1;
+  s.ponds[0].falls.push({
+    id: 53,
+    kind: "tiers",
+    x: 1.4,
+    z: 0,
+    width: 0.62,
+    height: 0.32,
+  });
+  s.ponds[1].level -= 0.04;
+  reconcile(h, s, () => id++);
+  const copy = hydrate(serialize(s));
+  assert.deepEqual(
+    copy.ponds.map((p) => p.clarity),
+    [0, 1],
+  );
+  assert.equal(copy.ponds[0].falls[0].kind, "tiers");
+  assert.equal(serialize(copy).aquatic, 2);
+  delete copy.ponds[0].clarity;
+  reconcile(h, copy, () => id++);
+  assert.equal(copy.ponds[0].clarity, 0.55);
+});

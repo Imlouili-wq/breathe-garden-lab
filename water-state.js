@@ -108,6 +108,7 @@ export function makePond(id, level) {
     color: 0,
     bank: "natural",
     flow: 0.35,
+    clarity: 0.55,
     cells: {},
     fish: [],
     decor: [],
@@ -209,6 +210,7 @@ export function hydrate(s) {
 export function serialize(s) {
   return {
     format: s.format,
+    aquatic: 2,
     reserve: structuredClone(s.reserve || []),
     sand: packSand(s.sand),
     ponds: s.ponds.map(({ grid, ...p }) => structuredClone(p)),

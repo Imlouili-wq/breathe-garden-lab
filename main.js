@@ -1280,8 +1280,8 @@ async function start() {
     const previous = snapshot();
     let ok = ["classic", "veil"].includes(kind)
       ? living.addFish(pond, p.x, p.z, kind, cfg.fishColor || 0, quality)
-      : kind === "fall"
-        ? living.addFall(pond, p.x, p.z, cfg.fallWidth, cfg.fallHeight)
+      : ["fall", "tiers"].includes(kind)
+        ? living.addFall(pond, p.x, p.z, cfg.fallWidth, cfg.fallHeight, kind)
         : kind === "remove"
           ? living.remove(pond, p.x, p.z)
           : living.addDecor(pond, p.x, p.z, kind);
@@ -1401,6 +1401,8 @@ async function start() {
     console.warn("Storage unavailable", e);
   }
   if (saved?.v === 1 || saved?.v === 2) {
+    if (saved.living?.aquatic !== 2 && !(await load("backup-before-water-042")))
+      await save(saved, "backup-before-water-042");
     if (saved.living?.format !== 1 && !(await load("backup-before-water-041")))
       await save(saved, "backup-before-water-041");
     if (saved.v === 1) await save(saved, "backup-v1");
@@ -1415,7 +1417,12 @@ async function start() {
     loadSnapshot(saved);
     started = true;
     $("#intro").hidden = true;
-    if (saved.v === 1 || !saved.botanical || saved.living?.format !== 1)
+    if (
+      saved.v === 1 ||
+      !saved.botanical ||
+      saved.living?.format !== 1 ||
+      saved.living?.aquatic !== 2
+    )
       await save(snapshot());
   } else {
     add("bonsai", -2.7, -2.2);
@@ -1447,6 +1454,7 @@ async function start() {
       weights: terrain.weights.map((w) => w[(N * N - 1) / 2]),
       living: {
         reserve: living.state.reserve.length,
+        clarity: living.state.ponds.map((p) => p.clarity),
         levels: living.state.ponds.map((p) => p.level),
         ponds: living.state.ponds.length,
         fish: living.state.ponds.reduce((n, p) => n + p.fish.length, 0),

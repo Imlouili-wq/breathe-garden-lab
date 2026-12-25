@@ -12,7 +12,8 @@ export const collection = [
   ["moss", "Мох"],
   ["bubble", "Пузырьки"],
   ["dragon", "Стрекоза"],
-  ["fall", "Каскад"],
+  ["fall", "Широкий"],
+  ["tiers", "Ярусный"],
 ];
 class NatureAudio {
   constructor() {
@@ -304,6 +305,26 @@ export function installLivingPanel(
               system.refreshPanel();
             },
           );
+        let sliding = false;
+        slider(
+          "Прозрачность",
+          0,
+          1,
+          0.01,
+          p.clarity ?? 0.55,
+          (v) => {
+            if (!sliding) {
+              checkpoint();
+              sliding = true;
+            }
+            p.clarity = v;
+            save();
+          },
+          () => {
+            sliding = false;
+            save();
+          },
+        );
         let drain = el("button", "Осушить водоём");
         drain.onclick = () => system.drain(p);
         opts.append(drain);
@@ -364,7 +385,7 @@ export function installLivingPanel(
           ui.fishColor,
           (v) => (ui.fishColor = +v),
         );
-      if (ui.tool === "fall") {
+      if (["fall", "tiers"].includes(ui.tool)) {
         slider(
           "Высота каскада",
           0.22,

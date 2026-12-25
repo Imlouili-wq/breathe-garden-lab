@@ -29,28 +29,8 @@ const rand = (i) => {
   return v - Math.floor(v);
 };
 const pondVertex = `attribute float waterDepth;varying float vDepth;varying vec3 vWorld;varying vec4 vClip;void main(){vDepth=waterDepth;vWorld=(modelMatrix*vec4(position,1.)).xyz;vClip=projectionMatrix*viewMatrix*vec4(vWorld,1.);gl_Position=vClip;}`;
-const pondFragment = `uniform sampler2D refraction,reflection;uniform mat4 mirrorVP;uniform vec3 tint;uniform float time,flow,night,hasMirror;uniform vec4 taps[12];varying float vDepth;varying vec3 vWorld;varying vec4 vClip;
-void main(){vec2 p=vWorld.xz;vec2 uv=vClip.xy/vClip.w*.5+.5;float rip=0.;vec2 grad=vec2(0.);for(int i=0;i<12;i++){vec4 a=taps[i];float age=time-a.z;if(age<0.||age>3.)continue;vec2 delta=p-a.xy;float d=length(delta);float wave=exp(-36.*(d-age*.75)*(d-age*.75))*exp(-age*1.1);rip+=sin((d-age*.75)*36.)*wave*a.w;grad+=normalize(delta+vec2(.0001))*cos((d-age*.75)*36.)*wave*.025*a.w;}
-
-float t=time*(.36+flow);
-vec2 w=vec2(sin(p.x*6.+p.y*4.+t)+.5*sin(p.y*13.-t),cos(p.y*8.-p.x*3.-t)+.6*cos(p.x*11.+t))*.009+grad;
-float edge=smoothstep(.0,.055,vDepth);
-vec3 n=normalize(vec3(w.x,1.,w.y)),v=normalize(cameraPosition-vWorld);
-float grazing=pow(1.-clamp(dot(n,v),0.,1.),3.);
-vec3 under=texture2D(refraction,clamp(uv+w*.105*edge,.001,.999)).rgb;
-float absorb=1.-exp(-vDepth*3.1);
-vec3 deep=tint*vec3(.045,.28,.36)*mix(1.,.23,night);
-vec3 col=mix(under*vec3(.78,.97,1.),deep,absorb*.50);
-vec4 m=mirrorVP*vec4(vWorld,1.);
-vec2 mu=m.xy/max(.001,m.w)*.5+.5+w*.28;
-vec3 sky=mix(vec3(.48,.74,.9),vec3(.055,.105,.2),night);
-vec3 refl=mix(sky,texture2D(reflection,clamp(mu,.001,.999)).rgb,hasMirror);
-float spec=pow(max(0.,dot(reflect(-normalize(vec3(-.5,1.,.4)),n),v)),180.);
-col=mix(col,refl,.042+.76*grazing)+spec*.24*(1.-night)+rip*.052+tint*night*.024;
-gl_FragColor=vec4(col,edge*(.38+.10*absorb+.32*grazing));
-#include <tonemapping_fragment>
-#include <colorspace_fragment>
-}`;
+import { pondFragment } from "./optics.js";
+import { floorObject, pebble, bubbleMaterial } from "./water-art.js";
 function pondGeometry(p, h) {
   let pos = [],
     depth = [];
@@ -129,6 +109,8 @@ export class LivingWater {
       sandAge: { value: -1 },
     };
     this.ref = new T.WebGLRenderTarget(1, 1, { depthBuffer: true });
+    this.ref.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType);
+    this.planes = new T.Vector2();
     this.mirror = new T.WebGLRenderTarget(1, 1, { depthBuffer: true });
     this.mirrorVP = new T.Matrix4();
     this.attach(terrain);
@@ -162,12 +144,9 @@ export class LivingWater {
       s.fragmentShader = s.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-vec2 pool=vLocal.xz*12.;
-float tPool=sandTime*.42;
-float rayPool=sin(pool.x+sin(pool.y+tPool))+cos(pool.y+sin(pool.x*.8-tPool))+sin(dot(pool,vec2(.65,.72))+tPool);
-float waterMask=smoothstep(.001,.12,vWet);
-diffuseColor.rgb*=mix(vec3(1.),vec3(.34,.75,.91)*exp(-vWet*vec3(4.,2.8,1.52)),waterMask);
-diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
+float waterMask=smoothstep(.0,.075,vWet);
+diffuseColor.rgb*=mix(vec3(1.),vec3(.59,.79,.84),waterMask);
+diffuseColor.rgb*=1.-.18*smoothstep(.0,.016,vWet)*(1.-smoothstep(.017,.079,vWet));`,
       );
     };
     terrain.mesh.material.customProgramCacheKey = () => "garden-sand-04";
@@ -280,6 +259,9 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
     for (let p of this.state.ponds) {
       if (!Object.keys(p.cells).length) continue;
       let u = {
+        sceneDepth: { value: this.ref.depthTexture },
+        planes: { value: this.planes },
+        clarity: { value: p.clarity ?? 0.55 },
         refraction: { value: this.ref.texture },
         reflection: { value: this.mirror.texture },
         mirrorVP: { value: this.mirrorVP },
@@ -324,10 +306,10 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
     p.decor.push({ id: Date.now() + Math.random(), x, z, type });
     return true;
   }
-  addFall(p, x, z, width, height) {
+  addFall(p, x, z, width, height, kind = "fall") {
     if (!p || !validPosition(p, x, z, 0.04) || p.falls.length >= 3)
       return false;
-    p.falls.push({ x, z, width, height });
+    p.falls.push({ id: Date.now() + Math.random(), x, z, width, height, kind });
     return true;
   }
   remove(p, x, z) {
@@ -351,26 +333,57 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
     let all = Object.keys(p.cells).map(Number),
       cell = all.filter((k) => p.cells[k] > 0.078);
     let stones = new T.InstancedMesh(
-      new T.IcosahedronGeometry(1, 1),
-      new T.MeshStandardMaterial({ roughness: 0.89 }),
+      pebble(2),
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        side: T.DoubleSide,
+        roughness: 0.97,
+      }),
       Math.min(65, Math.floor(cell.length / 7)),
     );
     let dummy = new T.Object3D();
+    const shade = new T.InstancedMesh(
+      new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+      new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        vertexShader: `varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+        fragmentShader: `varying vec2 v;void main(){gl_FragColor=vec4(.036,.054,.04,.55*pow(max(0.,1.-dot(v,v)),2.));}`,
+      }),
+      stones.count + p.decor.length,
+    );
+    let shadows = 0;
+    const contact = (x, z, a, b, angle) => {
+      dummy.position.set(x, this.terrain.height(x, z) + 0.005, z);
+      dummy.quaternion.setFromUnitVectors(
+        new T.Vector3(0, 1, 0),
+        this.terrain.normal(x, z),
+      );
+      dummy.rotateY(angle);
+      dummy.scale.set(a * 1.72, 1, b * 1.72);
+      dummy.updateMatrix();
+      shade.setMatrixAt(shadows++, dummy.matrix);
+    };
     for (let i = 0; i < stones.count; i++) {
       let k = cell[Math.floor(rand(i + p.id * 79) * cell.length)],
         [x, z] = points[k];
-      dummy.position.set(x, p.level - p.cells[k] + 0.025, z);
+      let a = 0.03 + rand(i + 9) * 0.083,
+        b = 0.03 + rand(i + 2) * 0.054;
+      contact(x, z, a, b, i);
+      dummy.position.y = this.terrain.height(x, z) - 0.003;
       dummy.scale.set(
-        0.04 + rand(i + 9) * 0.075,
-        0.025 + rand(i + 4) * 0.035,
-        0.04 + rand(i + 2) * 0.065,
+        a,
+        Math.min(p.cells[k] * 0.48, 0.022 + rand(i + 4) * 0.03),
+        b,
       );
-      dummy.rotation.set(0.1, i, 0.2);
       dummy.updateMatrix();
       stones.setMatrixAt(i, dummy.matrix);
       stones.setColorAt(
         i,
-        new T.Color(["#c3b39b", "#98a9a0", "#d3c9b3", "#caa6a1"][i % 4]),
+        new T.Color(["#988371", "#748881", "#ad9980", "#b38a83"][i % 4]),
       );
     }
     stones.userData.owned = true;
@@ -378,8 +391,12 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
     if (p.bank === "stone") {
       let rim = all.filter((k) => p.cells[k] < 0.1);
       let m = new T.InstancedMesh(
-        new T.IcosahedronGeometry(1, 2),
-        new T.MeshStandardMaterial({ color: "#a7a493", roughness: 1 }),
+        pebble(3),
+        new T.MeshStandardMaterial({
+          color: "#a7a493",
+          side: T.DoubleSide,
+          roughness: 1,
+        }),
         Math.min(65, rim.length),
       );
       for (let i = 0; i < m.count; i++) {
@@ -417,8 +434,28 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
     for (let f of p.decor) {
       let n = nearestWet(p, f.x, f.z, 0.035);
       if (!n) continue;
-      Object.assign(f, n);
+      if (validPosition(p, f.x, f.z, 0.04)) n = { x: f.x, z: f.z };
       let g = waterObject(f.type);
+      if (["moss", "stone", "shell"].includes(f.type)) {
+        contact(n.x, n.z, 0.107, 0.079, f.rotation || 0);
+        g.position.set(
+          n.x,
+          this.terrain.height(n.x, n.z) +
+            (f.type === "shell" ? -0.004 : -0.009),
+          n.z,
+        );
+        g.quaternion.setFromUnitVectors(
+          new T.Vector3(0, 1, 0),
+          this.terrain.normal(n.x, n.z),
+        );
+        g.rotateY(f.rotation || 0);
+        g.scale.multiplyScalar(Math.min(1, wetDepth(p, n.x, n.z) / 0.098));
+        this.group.add(g);
+        this.live.push({ kind: "bed", g, p, f, x: n.x, z: n.z });
+        continue;
+      }
+      if (f.type === "under")
+        g.scale.setScalar(Math.min(1, wetDepth(p, n.x, n.z) / 0.36));
       this.group.add(g);
       this.live.push({
         kind: f.type === "dragon" ? "dragon" : "plant",
@@ -430,14 +467,16 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
         phase: rand(f.id) * 6.28,
       });
     }
+    shade.count = shadows;
+    this.group.add(shade);
     for (let f of p.falls) {
       let n = nearestWet(p, f.x, f.z, 0.04);
       if (!n) continue;
-      Object.assign(f, n);
-      let g = cascade(f.width, f.height);
-      g.position.set(f.x, p.level, f.z);
+      if (validPosition(p, f.x, f.z, 0.04)) n = { x: f.x, z: f.z };
+      let g = cascade(f.width, f.height, f.kind, wetDepth(p, n.x, n.z));
+      g.position.set(n.x, p.level, n.z);
       this.group.add(g);
-      this.live.push({ kind: "fall", g, p, f });
+      this.live.push({ kind: "fall", g, p, f, x: n.x, z: n.z });
       let spray = new T.InstancedMesh(
         new T.SphereGeometry(0.017, 6, 5),
         new T.MeshBasicMaterial({
@@ -452,6 +491,8 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
       this.group.add(spray);
       this.live.push({
         kind: "spray",
+        x: n.x,
+        z: n.z,
         g: spray,
         p,
         f,
@@ -473,12 +514,7 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
     }
     let bubbles = new T.InstancedMesh(
       new T.SphereGeometry(0.017, 8, 6),
-      new T.MeshBasicMaterial({
-        color: "#d9ffff",
-        transparent: true,
-        opacity: 0.5,
-        depthWrite: false,
-      }),
+      bubbleMaterial(),
       Math.min(16, Math.floor(cell.length / 30)),
     );
     bubbles.userData.owned = true;
@@ -584,6 +620,7 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
       let s = w.material.uniforms;
       s.time.value = time;
       s.flow.value = p.flow;
+      s.clarity.value = p.clarity ?? 0.55;
       s.night.value = +night;
       s.tint.value.set(colors[p.color] || colors[0]);
     }
@@ -631,14 +668,35 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
             diff += 0.4 * Math.sign(Math.sin(o.angle - v.angle) || 1);
         o.angle += clamp(diff, -1.8 * dt, 1.8 * dt);
         let rest = !attract && Math.sin(time * 0.23 + o.phase) > 0.85,
-          speed = rest ? 0.035 : 0.18 + 0.06 * Math.sin(o.phase);
+          speed = (o.speed = T.MathUtils.lerp(
+            o.speed || 0,
+            rest ? 0.035 : 0.18 + 0.06 * Math.sin(o.phase),
+            Math.min(1, dt * 2),
+          ));
         let x = o.x + Math.sin(o.angle) * speed * dt,
           z = o.z + Math.cos(o.angle) * speed * dt;
         if (
           validPosition(p, x, z, 0.19) &&
+          !this.live.some(
+            (v) =>
+              v !== o &&
+              v.p === p &&
+              v.kind === "fish" &&
+              Math.hypot(v.x - x, v.z - z) <
+                Math.min(0.284, Math.hypot(v.x - o.x, v.z - o.z)),
+          ) &&
+          [-0.32, 0.24].every((d) =>
+            validPosition(
+              p,
+              x + Math.sin(o.angle) * d,
+              z + Math.cos(o.angle) * d,
+              0.107,
+            ),
+          ) &&
+          !p.falls.some((q) => Math.hypot(x - q.x, z - q.z) < q.width * 0.68) &&
           !p.decor.some(
             (q) =>
-              ["shell", "moss"].includes(q.type) &&
+              ["shell", "moss", "stone"].includes(q.type) &&
               Math.hypot(q.x - x, q.z - z) < 0.12,
           )
         ) {
@@ -651,17 +709,35 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
         let d = wetDepth(p, o.x, o.z),
           y =
             p.level -
-            (rest ? Math.max(0.09, d - 0.09) : Math.min(0.15, d * 0.55));
+            (rest
+              ? Math.max(0.102, d - 0.123)
+              : Math.min(
+                  0.156 + 0.022 * Math.sin(time * 0.7 + o.phase),
+                  d * 0.53,
+                ));
         f.x = o.x;
         f.z = o.z;
         g.position.set(
           o.x,
-          T.MathUtils.lerp(g.position.y, y, Math.min(1, dt * 1.8)),
+          clamp(
+            T.MathUtils.lerp(g.position.y, y, Math.min(1, dt * 1.8)),
+            p.level - d + 0.091,
+            p.level - 0.097,
+          ),
           o.z,
         );
-        g.rotation.y = o.angle;
-        g.userData.tail.rotation.y = Math.sin(time * 5 + o.phase) * 0.42;
-        g.userData.body.rotation.y = Math.sin(time * 5 + o.phase) * 0.045;
+        let beat = time * 4.4 + o.phase;
+        g.rotation.y = o.angle + 0.058 * Math.sin(beat);
+        g.userData.tail.rotation.x = 0.1 * Math.sin(beat - 0.8);
+        g.userData.tail.children[0].rotation.z = 0.15 * Math.sin(beat - 1);
+        g.userData.tail.position.x = 0.022 * Math.sin(beat - 3.1);
+        g.userData.moving.forEach((part, i) => {
+          let phase = beat - (i === 1 ? 3.1 : i * 0.38);
+          part.morphTargetInfluences[0] = Math.cos(phase);
+          part.morphTargetInfluences[1] = Math.sin(phase);
+        });
+        g.userData.tail.rotation.y = Math.sin(beat - 1.6) * 0.32;
+        g.userData.body.rotation.y = 0;
         g.userData.fins.forEach(
           (v, i) => (v.rotation.z = Math.sin(time * 4 + o.phase + i) * 0.3),
         );
@@ -711,6 +787,11 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
             : p.level - wetDepth(p, o.x, o.z) + 0.015,
           o.z,
         );
+        if (f.type === "under")
+          g.children.forEach(
+            (b, j) =>
+              (b.rotation.z = 0.13 * p.flow * Math.sin(time + j + o.phase)),
+          );
         g.rotation.x =
           Math.sin(time + o.phase) * 0.035 * (floating ? 1 : p.flow);
         g.rotation.z = Math.cos(time + o.phase) * 0.035;
@@ -719,11 +800,11 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
         for (let i = 0; i < g.count; i++) {
           let t = (time * 1.6 + rand(i + 9)) % 1;
           o.dummy.position.set(
-            f.x +
+            o.x +
               (rand(i + 23) - 0.5) * f.width +
               t * (rand(i + 45) - 0.5) * 0.24,
             p.level + 0.015 + Math.sin(t * Math.PI) * 0.11,
-            f.z + 0.22 + t * 0.12,
+            o.z + 0.225 + t * 0.12,
           );
           o.dummy.scale.setScalar(Math.max(0.05, 1 - t));
           o.dummy.updateMatrix();
@@ -750,7 +831,9 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
             p.level - d + d * t,
             points[k][1],
           );
-          o.dummy.scale.setScalar(0.6 + t * 0.4);
+          o.dummy.scale.setScalar(
+            (0.35 + rand(i) * 0.65) * Math.sin(t * 3.14159) ** 0.38,
+          );
           o.dummy.updateMatrix();
           g.setMatrixAt(i, o.dummy.matrix);
         }
@@ -795,6 +878,7 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
       this.ref.setSize(w, h);
       this.mirror.setSize(Math.min(w, 768), Math.min(h, 768));
     }
+    this.planes.set(camera.near, camera.far);
     for (let o of this.surfaces) o.w.visible = false;
     let auto = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
@@ -845,29 +929,11 @@ diffuseColor.rgb*=1.+waterMask*.40*exp(-rayPool*rayPool*22.);`,
 
 export function waterObject(type) {
   if (type === "classic" || type === "veil") return koi(type, 0);
-  if (type === "fall") return cascade(0.65, 0.65);
+  if (type === "fall" || type === "tiers") return cascade(0.65, 0.65, type);
   if (type === "dragon") return dragonfly();
   if (type === "shell") return shell();
   if (type === "bubble")
-    return new T.Mesh(
-      new T.SphereGeometry(0.035, 12, 10),
-      new T.MeshStandardMaterial({
-        color: "#bcefff",
-        transparent: true,
-        opacity: 0.6,
-        depthWrite: false,
-      }),
-    );
-  if (type === "moss" || type === "stone") {
-    let g = new T.Mesh(
-      new T.IcosahedronGeometry(0.11, 2),
-      new T.MeshStandardMaterial({
-        color: type === "moss" ? "#668d65" : "#988577",
-        roughness: 1,
-      }),
-    );
-    g.scale.set(1, 0.55, 0.83);
-    return g;
-  }
+    return new T.Mesh(new T.SphereGeometry(0.027, 12, 10), bubbleMaterial());
+  if (type === "moss" || type === "stone") return floorObject(type);
   return aquaticPlant(type);
 }
