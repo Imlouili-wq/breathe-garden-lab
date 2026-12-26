@@ -118,14 +118,20 @@ export class Terrain {
       this.height(x, z - d) - this.height(x, z + d),
     ).normalize();
   }
-  update() {
+  update(region) {
     let p = this.g.attributes.position,
       c = this.g.attributes.color,
       g = this.g.attributes.green,
       r = this.g.attributes.surfaceRoughness,
       v = new T.Color();
     for (let k = 0; k < p.count; k++) {
-      p.setY(k, (this.effective || this.h)[k]);
+      if (
+        region &&
+        (Math.abs(points[k][0] - region.x) > region.r + 0.32 ||
+          Math.abs(points[k][1] - region.z) > region.r + 0.32)
+      )
+        continue;
+      if (!region) p.setY(k, (this.effective || this.h)[k]);
       v.setRGB(0, 0, 0);
       for (let t = 0; t < 8; t++) {
         let row = Math.floor(k / N),
@@ -162,6 +168,31 @@ export class Terrain {
         ),
       );
     }
+    if (region) {
+      for (const attr of [c, g, r]) {
+        for (let j = 0; j < N; j++) {
+          let first = -1,
+            last = -1;
+          for (let k = j * N; k < (j + 1) * N; k++) {
+            if (
+              Math.abs(points[k][0] - region.x) <= region.r + 0.32 &&
+              Math.abs(points[k][1] - region.z) <= region.r + 0.32
+            ) {
+              if (first < 0) first = k;
+              last = k;
+            }
+          }
+          if (first >= 0)
+            attr.addUpdateRange(
+              first * attr.itemSize,
+              (last - first + 1) * attr.itemSize,
+            );
+        }
+        attr.needsUpdate = true;
+      }
+      return;
+    }
+    for (const a of [c, g, r]) a.clearUpdateRanges();
     p.needsUpdate = c.needsUpdate = g.needsUpdate = r.needsUpdate = true;
     this.g.computeVertexNormals();
     this.g.computeBoundingSphere();

@@ -159,7 +159,7 @@ diffuseColor.rgb*=1.-.18*smoothstep(.0,.016,vWet)*(1.-smoothstep(.017,.079,vWet)
     this.tex.needsUpdate = true;
     this.selected = null;
     this.waveStart = undefined;
-    this.attract = null;
+    if (!this.live.length) this.attract = null;
     this.taps.forEach((a) => a.set(0, 0, -100, 0));
     this.sandUniforms.sandOrigin.value.set(
       this.state.settings.waveX || 0,
@@ -235,6 +235,22 @@ diffuseColor.rgb*=1.-.18*smoothstep(.0,.016,vWet)*(1.-smoothstep(.017,.079,vWet)
     this.rebuild();
   }
   rebuild() {
+    this.swimmers = new Map();
+    for (const o of this.live)
+      if (
+        o.kind === "fish" &&
+        o.f.id != null &&
+        this.state.ponds.some(
+          (p) =>
+            p.fish.some(
+              (f) =>
+                f.id === o.f.id && f.type === o.f.type && f.color === o.f.color,
+            ) && validPosition(p, o.x, o.z, 0.19),
+        )
+      ) {
+        this.swimmers.set(o.f.id, o);
+        this.group.remove(o.g);
+      }
     for (let o of [...this.group.children]) {
       this.group.remove(o);
       o.traverse((m) => {
@@ -412,6 +428,17 @@ diffuseColor.rgb*=1.-.18*smoothstep(.0,.016,vWet)*(1.-smoothstep(.017,.079,vWet)
       this.group.add(m);
     }
     for (let f of p.fish) {
+      const old = this.swimmers.get(f.id);
+      if (old) {
+        old.p = p;
+        old.f = f;
+        f.x = old.x;
+        f.z = old.z;
+        this.group.add(old.g);
+        this.live.push(old);
+        this.swimmers.delete(f.id);
+        continue;
+      }
       let n = nearestWet(p, f.x, f.z, 0.2);
       if (!n) continue;
       let g = koi(f.type, f.color);
@@ -666,6 +693,25 @@ diffuseColor.rgb*=1.-.18*smoothstep(.0,.016,vWet)*(1.-smoothstep(.017,.079,vWet)
             Math.hypot(v.x - o.x, v.z - o.z) < 0.25
           )
             diff += 0.4 * Math.sign(Math.sin(o.angle - v.angle) || 1);
+        let obstacles = [
+          ...(this.blocks?.(p) ?? []),
+          ...p.decor
+            .filter((q) => ["stone", "shell", "moss"].includes(q.type))
+            .map((q) => ({ ...q, r: 0.14 })),
+          ...p.falls.map((q) => ({ ...q, r: q.width * 0.68 })),
+        ];
+        for (const q of obstacles) {
+          const dx = q.x - o.x,
+            dz = q.z - o.z,
+            d = Math.hypot(dx, dz);
+          if (
+            d < q.r + 0.32 &&
+            dx * Math.sin(o.angle) + dz * Math.cos(o.angle) >= 0
+          )
+            diff +=
+              Math.sign(dz * Math.sin(o.angle) - dx * Math.cos(o.angle) || 1) *
+              4;
+        }
         o.angle += clamp(diff, -1.8 * dt, 1.8 * dt);
         let rest = !attract && Math.sin(time * 0.23 + o.phase) > 0.85,
           speed = (o.speed = T.MathUtils.lerp(
@@ -693,11 +739,10 @@ diffuseColor.rgb*=1.-.18*smoothstep(.0,.016,vWet)*(1.-smoothstep(.017,.079,vWet)
               0.107,
             ),
           ) &&
-          !p.falls.some((q) => Math.hypot(x - q.x, z - q.z) < q.width * 0.68) &&
-          !p.decor.some(
+          !obstacles.some(
             (q) =>
-              ["shell", "moss", "stone"].includes(q.type) &&
-              Math.hypot(q.x - x, q.z - z) < 0.12,
+              Math.hypot(x - q.x, z - q.z) <
+              Math.min(q.r, Math.hypot(o.x - q.x, o.z - q.z)),
           )
         ) {
           o.x = x;
