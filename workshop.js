@@ -8,20 +8,21 @@ export const sections = [
   "Ограждения",
   "Уютные мелочи",
   "Освещение",
+  "Котику",
 ];
 const ids =
-  "bench granite teaTable stool lounge hammock swing cottage cedarBridge moonBridge vermilion caneFence railFence stoneFence teaSet books ceramic basinBowl incense toro chochin candles".split(
+  "bench granite teaTable stool lounge hammock swing cottage cedarBridge moonBridge vermilion caneFence railFence stoneFence teaSet books ceramic basinBowl incense toro chochin candles catBed catBasket catHouse catPad catFood catWater catPost catDeck catHammock catYarn catMouse catBall catWand catFly".split(
     " ",
   );
 const names =
-  "Скамья из кедра|Каменная скамья|Чайный столик|Стульчик|Кресло|Гамак|Качели|Лесной домик|Кедровый мост|Лунный мост|Алый мост|Бамбуковая изгородь|Деревянная ограда|Каменная ограда|Чайный сервиз|Книжки|Ваза|Чаша с водой|Благовония|Фонарь юкими|Подвесной фонарь|Свечи".split(
+  "Скамья из кедра|Каменная скамья|Чайный столик|Стульчик|Кресло|Гамак|Качели|Лесной домик|Кедровый мост|Лунный мост|Алый мост|Бамбуковая изгородь|Деревянная ограда|Каменная ограда|Чайный сервиз|Книжки|Ваза|Чаша с водой|Благовония|Фонарь юкими|Подвесной фонарь|Свечи|Лежанка|Корзинка|Домик кота|Подушка|Миска с едой|Поилка|Когтеточка|Площадка|Гамачок|Клубок|Мышка|Мячик|Удочка|Бабочка".split(
     "|",
   );
 export const catalog = ids.map((k, i) => [
   k,
   names[i],
   0,
-  sections[[7, 8, 11, 14, 19, 22].findIndex((x) => i < x)],
+  sections[[7, 8, 11, 14, 19, 22, 36].findIndex((x) => i < x)],
 ]);
 export const prop = (k) => ids.includes(k);
 export const colors = ["#956344", "#613e34", "#b04735", "#507873"];
@@ -180,7 +181,143 @@ function build(k, v) {
       z,
     );
   const both = [-1, 1];
-  if (["bench", "stool", "lounge"].includes(k)) {
+  if (k.startsWith("cat")) {
+    if (["catBed", "catPad", "catBasket", "catHammock"].includes(k)) {
+      let y = k === "catHammock" ? 0.29 : 0.09;
+      ball(cloth, 0, y, 0, 0.49, 0.09, 0.38);
+      for (let j = 0; j < 24; j++) {
+        let a = (j * pi) / 12;
+        ball(
+          accent,
+          0.454 * Math.sin(a),
+          y,
+          0.34 * Math.cos(a),
+          0.018,
+          0.018,
+          0.018,
+        );
+      }
+      if (k === "catBasket")
+        for (let j = 0; j < 8; j++)
+          put(
+            new T.TorusGeometry(0.45 + j * 0.007, 0.017, 6, 40).scale(
+              1,
+              0.8,
+              1,
+            ),
+            j % 2 ? wood : accent,
+            0,
+            0.03 + j * 0.029,
+            0,
+            0,
+            pi / 2,
+          );
+      if (k === "catBed")
+        put(
+          new T.TorusGeometry(0.43, 0.076, 10, 40).scale(1, 0.79, 1),
+          accent,
+          0,
+          0.145,
+          0,
+          0,
+          pi / 2,
+        );
+      if (k === "catHammock")
+        for (let s of both) {
+          box(dark, s * 0.59, 0.31, 0, 0.062, 0.62, 0.08);
+          box(wood, s * 0.59, 0.039, 0, 0.13, 0.078, 0.69);
+          for (let t of both)
+            tube(
+              ivory,
+              0.014,
+              [s * 0.59, 0.56, 0],
+              [s * 0.46, 0.4, t * 0.11],
+              [s * 0.31, 0.31, t * 0.27],
+            );
+        }
+    } else if (k === "catHouse") {
+      box(wood, 0, 0.047, 0, 1.04, 0.094, 0.95);
+      box(dark, 0, 0.36, -0.4, 0.95, 0.64, 0.06);
+      for (let s of both) {
+        box(wood, s * 0.45, 0.37, 0, 0.07, 0.65, 0.86);
+        box(dark, s * 0.281, 0.777, 0, 0.69, 0.067, 1.09, 0.016, -s * 0.44);
+        box(wood, s * 0.389, 0.37, 0.398, 0.17, 0.64, 0.064);
+      }
+      box(accent, 0, 0.61, 0.41, 0.62, 0.145, 0.05);
+      ball(cloth, 0, 0.139, 0, 0.41, 0.079, 0.35);
+    } else if (k === "catFood" || k === "catWater") {
+      pot(ivory, 0, 0, 0, 1, [
+        [0, 0.01],
+        [0.129, 0.01],
+        [0.165, 0.115],
+        [0.147, 0.12],
+        [0.126, 0.04],
+        [0, 0.04],
+      ]);
+      ring(cloth, 0, 0.088, 0, 0.155, 0.009);
+      if (k === "catFood")
+        for (let j = 0; j < 29; j++)
+          ball(
+            j % 2 ? wood : dark,
+            Math.sin(j * 2.4) * 0.022 * Math.sqrt(j),
+            0.105 - j * 0.001,
+            Math.cos(j * 2.4) * 0.022 * Math.sqrt(j),
+            0.023,
+            0.022,
+            0.022,
+          );
+      else cyl("#78cbd0", 0, 0.088, 0, 0.14, 0.006);
+    } else if (k === "catPost" || k === "catDeck") {
+      cyl(wood, 0, 0.032, 0, 0.32, 0.064);
+      cyl(accent, 0, 0.35, 0, 0.079, 0.65);
+      for (let j = 0; j < 19; j++)
+        ring(j % 2 ? ivory : accent, 0, 0.087 + 0.03 * j, 0, 0.082, 0.016);
+      cyl(wood, 0, 0.687, 0, k === "catDeck" ? 0.456 : 0.124, 0.064);
+      if (k === "catDeck") ball(cloth, 0, 0.725, 0, 0.425, 0.061, 0.41);
+    } else if (k === "catWand") {
+      tube(wood, 0.013, [-0.3, 0.018, 0], [0, 0.02, 0], [0.27, 0.05, 0]);
+      for (let i = -1; i <= 1; i++)
+        ball(i ? cloth : accent, 0.29, 0.066, 0.094 * i, 0.038, 0.034, 0.091);
+    } else if (k === "catFly") {
+      for (let s of both)
+        for (let j of both)
+          ball(
+            j > 0 ? cloth : accent,
+            s * 0.067,
+            0.04,
+            j * 0.04,
+            0.07,
+            0.015,
+            0.05,
+            s * 0.37,
+          );
+      ball(ink, 0, 0.03, 0, 0.013, 0.014, 0.08);
+    } else if (k === "catMouse") {
+      ball(rock, 0, 0.067, 0, 0.077, 0.067, 0.135);
+      for (let s of both)
+        ball(cloth, 0.046 * s, 0.12, 0.064, 0.03, 0.03, 0.014);
+      ball(ink, 0, 0.063, 0.133, 0.013, 0.013, 0.013);
+      tube(
+        cloth,
+        0.008,
+        [0, 0.05, -0.095],
+        [0.04, 0.018, -0.22],
+        [-0.04, 0.013, -0.27],
+      );
+    } else {
+      ball(cloth, 0, 0.115, 0, 0.115, 0.115, 0.115);
+      for (let j = 0; j < (k === "catYarn" ? 11 : 2); j++)
+        ring(accent, 0, 0.115, 0, 0.112, 0.006, j * 0.49);
+      if (k === "catYarn")
+        tube(
+          cloth,
+          0.009,
+          [0, 0.04, 0.074],
+          [0.1, 0.017, 0.155],
+          [0.24, 0.014, 0.14],
+        );
+    }
+  } else if (["bench", "stool", "lounge"].includes(k)) {
     let w = k === "bench" ? 1.66 : k === "lounge" ? 0.94 : 0.62,
       d = k === "lounge" ? 0.8 : 0.59;
     for (let i of both) {

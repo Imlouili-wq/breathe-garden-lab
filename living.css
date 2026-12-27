@@ -1,0 +1,263 @@
+#paw,
+#stop6,
+.mini6,
+.heart6 {
+  position: fixed;
+  z-index: 11;
+  background: var(--glass);
+  color: var(--ink);
+  border-radius: 24px;
+  box-shadow: 0 6px 22px #192a2524;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  left: 18px;
+  padding: 10px;
+}
+#paw {
+  width: 49px;
+  height: 49px;
+}
+#stop6 {
+  bottom: 85px;
+}
+.heart6 {
+  background: none;
+  color: #eb836a;
+  pointer-events: none;
+  box-shadow: none;
+  font-size: 23px;
+  bottom: auto;
+}
+.mini6 {
+  display: flex;
+  gap: 2px;
+  transform: translateX(-50%);
+  padding: 4px;
+  bottom: auto;
+}
+.mini6 button {
+  min-width: 32px;
+  width: 34px;
+  padding: 3px;
+}
+.pet {
+  margin: auto;
+  box-sizing: border-box;
+  width: min(410px, 94vw);
+  max-height: 88dvh;
+  border: 1px solid #fff9;
+  border-radius: 26px;
+  padding: 16px;
+  background: #faf9f0;
+  color: #324940;
+  box-shadow: 0 15px 70px #1a251c44;
+  font: 14px/1.45 system-ui;
+  overscroll-behavior: contain;
+}
+.pet[open],
+.mini6:not([hidden]),
+#routes:not([hidden]) {
+  animation: bloom 0.21s ease-out;
+}
+@keyframes bloom {
+  from {
+    opacity: 0;
+    translate: 0 7px;
+  }
+}
+.pet::backdrop {
+  background: #102e2944;
+  backdrop-filter: blur(4px);
+}
+.pet header {
+  all: unset;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.pet h3 {
+  margin: 0;
+  font:
+    600 22px Georgia,
+    serif;
+}
+.pet button,
+.pet select,
+.pet input:not([type="checkbox"]) {
+  background: #e8ede1;
+  color: #2e493e;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 13px;
+  font: inherit;
+  min-height: 36px;
+  margin: 2px;
+  min-width: 34px;
+  cursor: pointer;
+  white-space: normal;
+  height: auto;
+}
+.pet button.active {
+  background: #375f52;
+  color: white;
+}
+.pet details {
+  display: block;
+  margin: 10px 0;
+}
+.pet label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 13px;
+}
+.pet input[type="color"] {
+  height: 38px;
+  padding: 3px;
+}
+.pet progress {
+  accent-color: #ba6951;
+  width: 135px;
+}
+.choices {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  margin: 7px 0;
+  padding-bottom: 4px;
+}
+.choices button {
+  flex: none;
+}
+.pet .avatar {
+  width: 43%;
+  border-radius: 22px;
+  background: #ebdfc9;
+}
+.portrait {
+  background: radial-gradient(
+    ellipse at 50% 80%,
+    #c9b698 0%,
+    #f2e7d0 30%,
+    #d1ded0
+  );
+  border-radius: 19px;
+  cursor: grab;
+}
+.portrait img {
+  display: block;
+  margin: auto;
+  width: 100%;
+  max-height: 25dvh;
+  object-fit: contain;
+}
+.petgrid,
+.petfields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 8px 0;
+}
+.petfields label {
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 0;
+}
+.petfields select {
+  width: 98%;
+}
+#tools.fold .categories:not(#bonsaiPalette),
+#bonsaiPalette .plant-size[hidden],
+[hidden].mini6,
+[hidden]#paw,
+[hidden]#stop6 {
+  display: none !important;
+}
+#tools .swatch {
+  background-image: repeating-radial-gradient(
+    ellipse at 20% 20%,
+    #fff3 1px,
+    #0001 3px,
+    transparent 4px
+  ) !important;
+}
+@media (max-width: 600px) {
+  .pet {
+    padding: 12px;
+  }
+  .pet button {
+    padding: 8px;
+  }
+  .petfields select {
+    padding: 7px;
+  }
+  body.drawing footer {
+    max-height: 36dvh;
+    overflow-y: auto;
+  }
+  .mini6 button {
+    width: 32px;
+  }
+  .mini6 {
+    padding: 2px;
+  }
+}
+.pet section > button.active {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  width: 100%;
+  margin: 7px auto 0;
+  box-shadow: 0 0 0 5px #faf9f0;
+}
+.pet .choices > button.active {
+  position: static;
+  width: auto;
+}
+.pet header {
+  pointer-events: auto;
+}
+.pet .petfields select {
+  min-width: 0;
+}
+#tools.fold > #bonsaiPalette:not([hidden]) {
+  display: flex;
+}
+.routeKnob {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  touch-action: none;
+  width: 39px;
+  height: 39px;
+  min-height: 0;
+  border-radius: 20px;
+  box-shadow: 0 3px 12px #14261d40;
+  padding: 0;
+}
+body:not(.drawing) .routeKnob {
+  display: none;
+}
+#back6 {
+  position: fixed;
+  left: 79px;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  z-index: 10;
+  font-size: 13px;
+  border-radius: 22px;
+}
+body.dark #paw,
+body.dark .mini6,
+body.dark #stop6,
+body.dark .pet button {
+  color: #f4f4e3;
+  background: #284641;
+}
+body.dark .mini6 button {
+  color: #faf9ef;
+}
+.pet header h3 {
+  color: #345244;
+}

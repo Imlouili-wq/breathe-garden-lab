@@ -1,6 +1,9 @@
 import { Builder, curve } from "./builder.js";
 import { finishSurface } from "./workshop.js";
 import "./studio.css";
+import "./living.css";
+import { Companion } from "./companion.js";
+import { surface } from "./workshop.js";
 import {
   catalog,
   sections,
@@ -71,7 +74,7 @@ async function start() {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 0.1, 0);
   controls.enableDamping = true;
-  controls.minDistance = 9;
+  controls.minDistance = 2.4;
   controls.maxDistance = 52;
   controls.maxPolarAngle = Math.PI * 0.46;
   controls.minPolarAngle = 0.16;
@@ -425,11 +428,87 @@ async function start() {
     if (animate) mesh.scale.setScalar(0.87 * size);
     return o;
   }
+  let cat,
+    work = null,
+    memory = {};
+  const draftKey = "garden-lab-060-work";
+  function storeWork(d) {
+    work = d
+      ? {
+          route: structuredClone(d),
+          index: builder.index,
+          part: builder.part,
+          more: builder.more,
+        }
+      : null;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(work));
+    } catch {}
+    save(work, draftKey).catch(() => note("Не удалось сохранить черновик"));
+  }
+  function leave(next = () => {}, restore = false) {
+    if (!work && !restore) {
+      builder.close();
+      next();
+      return;
+    }
+    const dlg = el("dialog", document.body);
+    dlg.className = "pet";
+    el("h3", dlg).textContent = restore
+      ? "Нашёлся черновик"
+      : "Сохранить конструкцию?";
+    el("p", dlg).textContent = "Точек в проекте — " + work.route.points.length;
+    const end = () => {
+      dlg.close();
+      dlg.remove();
+    };
+    function resume() {
+      end();
+      if (!builder.d) {
+        setMode("build");
+        let a = work;
+        builder.start(a.route.k, a.route);
+        builder.index = a.index;
+        builder.part = a.part;
+        builder.more = a.more;
+        builder.ui();
+      }
+    }
+    btn(dlg, "Продолжить", "Продолжить строительство", resume, true);
+    if (work.route.points.length >= 2)
+      btn(dlg, "Готово", "Сохранить и завершить", () => {
+        resume();
+        builder.panel.querySelector("button.active").click();
+        if (!builder.d) next();
+      });
+    if (!restore)
+      btn(dlg, "Черновик", "Оставить черновик", () => {
+        end();
+        builder.close();
+        paintBar();
+        next();
+      });
+    btn(dlg, "Отказаться", "Выйти без сохранения", () => {
+      end();
+      storeWork(null);
+      builder.close();
+      next();
+    });
+    dlg.oncancel = (e) => {
+      e.preventDefault();
+      resume();
+    };
+    dlg.showModal();
+  }
   function snapshot() {
     return {
       v: 2,
       creative: 1,
       builder: 1,
+      livingGarden: 1,
+      pet: cat?.snapshot(),
+      work,
+      memory: structuredClone(memory),
       routes: structuredClone(builder.list),
       design: { ...design.settings },
       prefs: structuredClone(prefs),
@@ -562,6 +641,7 @@ async function start() {
     redo = [];
   }
   function history(which) {
+    if (builder.d) return leave(() => history(which));
     let selected = living.selected;
     let src = which === "undo" ? undo : redo,
       dst = which === "undo" ? redo : undo;
@@ -906,6 +986,8 @@ async function start() {
         b.onclick = () => {
           variant = i;
           draft.variant = i;
+          (memory[tool] ??= {}).variant = i;
+          queueSave();
           refreshPreview();
           updateBonsaiPalette();
         };
@@ -930,15 +1012,19 @@ async function start() {
       placeSize = sizeOf(+input.value);
       out.textContent = Math.round(placeSize * 100) + "%";
       draft.size = placeSize;
+      (memory[tool] ??= {}).size = placeSize;
+      queueSave();
       if (previewPoint) renderDraft(previewPoint);
     };
     label.append("Размер", input, out);
+    label.hidden = true;
     p.append(label);
   }
 
   function setMode(m, keep = false) {
     clearRemove();
-    if (builder.d) builder.close();
+    if (builder.d) return leave(() => setMode(m, keep));
+    if (m !== "view") cat?.endGame();
     document.body.dataset.mode = m;
     resetEdit();
     mode = m;
@@ -1125,6 +1211,7 @@ async function start() {
         updateBonsaiPalette();
       }
       if (m === "land") {
+        if (memory[tool]) ({ radius, strength, soft } = memory[tool]);
         let details = document.createElement("details");
         let sum = document.createElement("summary");
         sum.textContent = "Настройки кисти и природы";
@@ -1151,6 +1238,50 @@ async function start() {
             }),
         );
         details.append(content);
+        let quick = el("div", panel, "strip");
+        let inputs = content.querySelectorAll("input");
+        const remember = () => {
+          memory[tool] = { radius, strength, soft };
+          queueSave();
+        };
+        content.addEventListener("input", remember);
+        function sync() {
+          [radius, strength, soft].forEach((a, i) => (inputs[i].value = a));
+        }
+        row.addEventListener("click", () => {
+          let m = memory[tool];
+          if (m) {
+            ({ radius, strength, soft } = m);
+            sync();
+          }
+        });
+        for (let [n, v] of [
+          ["S", 0.4],
+          ["M", 0.85],
+          ["L", 1.45],
+        ])
+          btn(quick, "Кисть " + n, n, () => {
+            radius = v;
+            sync();
+            remember();
+          });
+        for (let [n, v] of [
+          ["Мягко", 0.011],
+          ["Средне", 0.029],
+          ["Сильно", 0.059],
+        ])
+          btn(quick, n, n, () => {
+            strength = v;
+            sync();
+            remember();
+          });
+        btn(quick, "Сброс кисти", "↺", () => {
+          radius = 0.85;
+          strength = 0.029;
+          soft = 0.5;
+          sync();
+          remember();
+        });
         panel.append(details);
       }
     }
@@ -1283,6 +1414,10 @@ async function start() {
       mode === "view" &&
       Math.hypot(viewStart.x - e.clientX, viewStart.y - e.clientY) < 6
     ) {
+      if (cat?.tap(e)) {
+        viewStart = null;
+        return;
+      }
       if (builder.toggle(e)) {
         queueSave();
         viewStart = null;
@@ -1311,6 +1446,7 @@ async function start() {
     if (stroke) {
       stroke = false;
       if (dirty) terrain.update(paintRegion);
+      if (cat) cat.trail.epoch = performance.now();
       dirty = false;
       lastPaint = paintRegion = null;
       if (!tool.startsWith("mat")) {
@@ -1339,6 +1475,7 @@ async function start() {
     return hit(e, [...living.surfaces.map((a) => a.w), terrain.mesh])?.point;
   }
   function waterCommit() {
+    if (cat) cat.trail.epoch = performance.now();
     builder.draw();
     living.rebuild();
     syncAll();
@@ -1714,6 +1851,7 @@ async function start() {
     camEdit = false;
     controls.enabled = true;
     $("#camera").classList.remove("active");
+    collapsed = tool !== "delete";
     action = tool === "delete" ? "delete" : "place";
     draft = {
       type: tool.startsWith("rock") ? "rock" : tool,
@@ -1726,6 +1864,12 @@ async function start() {
       x: 0,
       z: 0,
     };
+    if (memory[tool]) {
+      Object.assign(draft, memory[tool]);
+      variant = draft.variant;
+      placeSize = draft.size;
+      updateBonsaiPalette();
+    }
     batch = [draft];
     paintBar();
     if (action === "place") {
@@ -1742,6 +1886,7 @@ async function start() {
     selection = a;
     stack = hits;
     multi = many;
+    collapsed = false;
     tool = "select";
     $("#bonsaiPalette").hidden = true;
     document
@@ -1865,6 +2010,8 @@ async function start() {
       scene.add(preview);
       for (let d of a) {
         let g = model(d.type, d.variant);
+        if (d.coating && prop(d.type))
+          finishSurface(g, d.coating, d.seed, rainMix);
         g.traverse((m) => (m.castShadow = false));
         outline(g);
         preview.add(g);
@@ -1994,6 +2141,8 @@ async function start() {
   function adjust(k, val) {
     if (action === "place") {
       draft[k] = val;
+      (memory[tool] ??= {})[k] = val;
+      queueSave();
       if (k === "size") {
         placeSize = val;
         if ($("#plantSize")) $("#plantSize").value = val;
@@ -2027,6 +2176,10 @@ async function start() {
     bar.id = "editbar";
     $("#tools").prepend(bar);
     let row = el("div", bar, "strip");
+    if (work && !builder.d)
+      btn(row, "Вернуться к черновику", "Черновик", () =>
+        leave(() => {}, true),
+      );
     const toggle = (k, t, l) =>
       btn(
         row,
@@ -2131,6 +2284,41 @@ async function start() {
     }
     if (!active && !selection.length) return;
     let menu = el("div", bar, "strip");
+    if (active)
+      btn(
+        menu,
+        "Открыть каталог",
+        "‹ " + (builds.find((a) => a[0] === tool)?.[1] || tool),
+        () => {
+          collapsed = false;
+          paintBar();
+        },
+      );
+    if (!locked)
+      for (let [n, v] of [
+        ["S", 0.7],
+        ["M", 1],
+        ["L", 1.35],
+      ])
+        btn(menu, "Размер " + n, n, () => {
+          adjust("size", v);
+          endAdjust();
+        });
+    if (active) {
+      btn(menu, "Установить", "✓", () => {
+        if (previewPoint) commit(previewPoint);
+      });
+      btn(menu, "Отмена", "×", () => select());
+    }
+    if (active)
+      btn(menu, "Забыть параметры", "Сброс", () => {
+        delete memory[tool];
+        placeSize = 1;
+        variant = builds.find((b) => b[0] === tool)?.[2] || 0;
+        choose();
+        updateBonsaiPalette();
+        queueSave();
+      });
     if (!active) {
       if (multi) btn(menu, "Завершить выделение", "✓", () => select(selection));
       if (group)
@@ -2167,9 +2355,6 @@ async function start() {
         },
       );
       if (locked) return;
-      btn(menu, "Переместить", "✥", () => begin("move"));
-      btn(menu, "Копировать", "⧉", () => begin("copy"));
-      btn(menu, "Удалить", "⌫", erase);
     }
     const source = active ? draft : selection[0];
     if (!active && selection.some((o) => hasColor(o.type))) {
@@ -2192,7 +2377,7 @@ async function start() {
         )[i];
       }
     }
-    if (!active && !group && prop(source.type)) materials(bar, source);
+    if (!group && prop(source.type)) materials(bar, source, active);
     let details = el("details", bar);
     details.open = opened;
     el("summary", details).textContent = group
@@ -2201,6 +2386,7 @@ async function start() {
     details.ontoggle = () => {
       if (details.isConnected) opened = details.open;
     };
+    menu = el("div", details, "strip");
     let sliders = el("div", details, "sliders");
     let fields = [
       ["size", "Размер", 0.45, 1.8, 0.01, 1],
@@ -2277,7 +2463,94 @@ async function start() {
       endAdjust();
     };
   }
+  const mini = el("div", document.body, "mini6");
+  mini.hidden = true;
+  for (let [n, l, f] of [
+    ["Переместить", "✥", () => begin("move")],
+    ["Поворот", "↻", () => showField("Поворот")],
+    ["Размер", "⤢", () => showField("Размер")],
+    [
+      "Цвет и материал",
+      "◉",
+      () => {
+        let d = $("#editbar details");
+        if (d) d.open = true;
+        $("#editbar .strip:nth-child(2)")?.scrollTo(500, 0);
+      },
+    ],
+    ["Копия", "⧉", () => begin("copy")],
+    ["Удалить", "⌫", erase],
+  ])
+    btn(mini, n, l, f);
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("button")) navigator.vibrate?.(6);
+  });
   let markers = [];
+  let routeMarks = [];
+  function routeHandles() {
+    let r = builder.d;
+    let defs =
+      !r || r.locked || r.points.length < 2 || camEdit
+        ? []
+        : r.k === 1
+          ? [
+              ["length", "↔"],
+              ["h", "↕"],
+              ["bend", "⌒"],
+            ]
+          : [[r.k === 2 || r.k === 3 ? "h" : "w", r.k ? "↕" : "↔"]];
+    while (routeMarks.length > defs.length) routeMarks.pop().remove();
+    if (!defs.length) return;
+    let pt = curve(r, Math.min(builder.part, r.points.length - 2), terrain).at(
+      0.5,
+    );
+    pt.y += r.k >= 2 ? r.h : 0.15;
+    pt.project(camera);
+    defs.forEach(([key, label], i) => {
+      let b = (routeMarks[i] ??= btn(document.body, "", label, () => {}));
+      if (b.pid != null && b.hasPointerCapture(b.pid)) return;
+      b.className = "routeKnob";
+      b.textContent = label;
+      b.title = { h: "Высота", w: "Ширина", bend: "Изгиб", length: "Длина" }[
+        key
+      ];
+      b.setAttribute("aria-label", b.title);
+      b.style.left =
+        clamp(
+          ((pt.x + 1) * innerWidth) / 2 + 45 * (i - (defs.length - 1) / 2),
+          25,
+          innerWidth - 25,
+        ) + "px";
+      b.style.top =
+        clamp(((1 - pt.y) * innerHeight) / 2 - 55, 90, innerHeight - 65) + "px";
+      b.onpointerdown = (e) => {
+        let start = e.clientX - e.clientY,
+          v = r[key],
+          [[x, z], [u, w]] = r.points,
+          l = Math.hypot(u - x, w - z);
+        b.pid = e.pointerId;
+        b.setPointerCapture(b.pid);
+        b.onpointermove = (a) => {
+          if (!b.hasPointerCapture(a.pointerId) || builder.d !== r) return;
+          let d = (a.clientX - a.clientY - start) * 0.008;
+          if (key === "length") {
+            let f = clamp(l + d * 2, 0.32, 12) / Math.max(0.001, l);
+            r.points[1] = [x + (u - x) * f, z + (w - z) * f];
+          } else
+            r[key] = clamp(
+              v + d,
+              key === "bend" ? -2 : key === "w" ? 0.28 : r.k >= 2 ? 0.32 : 0,
+              key === "bend" ? 2 : 1.8,
+            );
+          builder.draw();
+        };
+        b.onlostpointercapture = () => {
+          b.onpointermove = null;
+          if (r === builder.d) builder.ui();
+        };
+      };
+    });
+  }
   function project(o) {
     let v = o.mesh.position.clone().project(camera);
     return {
@@ -2328,6 +2601,7 @@ async function start() {
       !selection.length ||
       selection.some((o) => o.locked) ||
       $("footer").hidden;
+    mini.hidden = handles.hidden || builder.d != null;
     if (!handles.hidden && !drag) {
       let { x, z: y } = centre(
         selection.map((o) => {
@@ -2335,6 +2609,8 @@ async function start() {
           return { x: p.x, z: p.y };
         }),
       );
+      mini.style.left = clamp(x, 125, innerWidth - 125) + "px";
+      mini.style.top = clamp(y - 117, 80, innerHeight - 105) + "px";
       handles.style.left = x + "px";
       handles.style.top = y + "px";
       for (let b of handles.children)
@@ -2481,6 +2757,7 @@ async function start() {
     if (
       !hits.length &&
       ["select", "delete"].includes(action) &&
+      !work &&
       builder.click(e)
     ) {
       let remove = action === "delete";
@@ -2522,6 +2799,7 @@ async function start() {
     } else select([hits[(hits.indexOf(selection[0]) + 1) % hits.length]], hits);
   });
   addEventListener("keydown", (e) => {
+    if (document.querySelector("dialog[open]")) return;
     if (!started || e.target.matches("input,textarea,select") || e.repeat)
       return;
     if ((e.metaKey || e.ctrlKey) && e.code === "KeyZ") {
@@ -2531,12 +2809,17 @@ async function start() {
     }
     if (mode !== "build" || cleanup.open) return;
     if (e.key === "Escape") {
-      if (builder.d) builder.close();
+      if (builder.d) return leave();
       select();
     }
     if (builder.d) {
       if (e.key === "Enter")
         builder.panel.querySelector("button.active")?.click();
+      return;
+    }
+    if (e.key === "Enter" && action === "place" && previewPoint) {
+      e.preventDefault();
+      commit(previewPoint);
       return;
     }
     if (!e.metaKey && !e.ctrlKey)
@@ -2623,7 +2906,7 @@ async function start() {
   }
   btn(options, "Скачать резервную копию", "↓ Скачать", () => {
     let a = document.createElement("a");
-    a.download = "Garden-0.5.1.json";
+    a.download = "Garden-0.6.0.json";
     a.href = URL.createObjectURL(
       new Blob([JSON.stringify(snapshot())], { type: "application/json" }),
     );
@@ -2637,6 +2920,10 @@ async function start() {
   btn(options, "Восстановить сад", "↑ Открыть", () => file.click());
   file.onchange = async () => {
     let old;
+    if (builder.d) {
+      file.value = "";
+      return leave();
+    }
     try {
       let s = JSON.parse(await file.files[0].text());
       validate(
@@ -2651,14 +2938,26 @@ async function start() {
       old = snapshot();
       await save(old, "before-import-043");
       loadSnapshot(s);
+      cat.restore(s.pet);
+      memory = s.memory || {};
+      storeWork(s.work?.route);
+      if (work)
+        Object.assign(work, {
+          index: s.work.index || 0,
+          part: s.work.part || 0,
+        });
       setMode("view");
       await save(snapshot());
       undo = [];
       redo = [];
+      if (work) leave(() => {}, true);
       note("Сад восстановлен");
     } catch {
       if (old) {
         loadSnapshot(old);
+        cat.restore(old.pet);
+        memory = old.memory;
+        storeWork(old.work?.route);
         setMode("view");
         queueSave();
       }
@@ -2735,7 +3034,7 @@ async function start() {
           ? 0
           : o.type === "rock"
             ? 1
-            : c === "Мебель" || c === "Уютные мелочи"
+            : c === "Котику" || c === "Мебель" || c === "Уютные мелочи"
               ? 2
               : ["Свет", "Освещение"].includes(c)
                 ? 4
@@ -2795,6 +3094,9 @@ async function start() {
   }
   const builder = new Builder(scene, {
     hit,
+    leave,
+    changed: storeWork,
+    preset: (k) => memory["route" + k] || {},
     terrain: () => terrain,
     note,
     commit(r, remove) {
@@ -2817,7 +3119,25 @@ async function start() {
         if (j < 0) builder.list.push(r);
         else builder.list[j] = r;
       }
+      const {
+        parts,
+        points,
+        id,
+        seed,
+        locked,
+        closed,
+        open,
+        length,
+        ...options
+      } = r;
+      memory["route" + r.k] = options;
       finish();
+      work = null;
+      save(snapshot())
+        .then(() => {
+          if (!work) storeWork(null);
+        })
+        .catch(() => note("Сад не сохранён. Черновик оставлен"));
     },
   });
   function catalogUI() {
@@ -2834,6 +3154,10 @@ async function start() {
     choice.onchange = () => {
       let k = choice.selectedIndex - 1;
       if (k < 0) return;
+      if (work) {
+        choice.selectedIndex = 0;
+        return leave(() => {}, true);
+      }
       select();
       builder.move = false;
       builder.start(k);
@@ -2935,26 +3259,41 @@ async function start() {
     top.prepend(choice);
     filterRow();
   }
-  function materials(parent, o) {
+  function materials(parent, o, active) {
     let d = el("details", parent);
     el("summary", d).textContent = "Материалы";
     let row = el("div", d, "strip");
     let edit = (key, value) => {
-      checkpoint(true);
+      if (!active) checkpoint(true);
       o.coating = { ...o.coating, [key]: value };
-      finishSurface(o.mesh, o.coating, o.seed, rainMix);
+      if (active) {
+        (memory[tool] ??= {}).coating = o.coating;
+        refreshPreview();
+      } else finishSurface(o.mesh, o.coating, o.seed, rainMix);
       queueSave();
     };
+    const sampleModel = active ? craft(o.type, o.variant) : o.mesh;
     for (let [key, arr] of [
       ["wood", ["Кедр", "Орех", "Ясень"]],
       ["stone", ["Скала", "Гладкий камень"]],
       ["cloth", ["Лён", "Хлопок", "Бархат", "Сэйгайха"]],
     ]) {
-      if (!o.mesh.children.some((m) => m.material?.name === key)) continue;
+      if (!sampleModel.children.some((m) => m.material?.name === key)) continue;
+      const sample = el("img", row);
+      sample.width = 34;
+      sample.height = 30;
+      sample.src = surface(key).map.image.toDataURL();
+      sample.style.borderRadius = "8px";
       let s = el("select", row);
       arr.forEach((v, i) => s.add(new Option(v, i)));
       s.selectedIndex = o.coating?.[key] || 0;
       s.onchange = () => edit(key, +s.value);
+    }
+    if (active) disposeProp(sampleModel);
+    for (let color of ["#fffaf0", "#c49670", "#92ac94", "#b97478"]) {
+      let chip = btn(row, "Оттенок " + color, "", () => edit("tint", color));
+      chip.style.background = color;
+      chip.style.minWidth = "28px";
     }
     let tint = el("input", row);
     tint.type = "color";
@@ -2972,8 +3311,15 @@ async function start() {
       s.onchange = () => edit(key, +s.value);
     }
     btn(row, "Исходный материал", "Сбросить", () => {
-      checkpoint(true);
+      if (!active) checkpoint(true);
       o.coating = null;
+      if (active) {
+        (memory[tool] ??= {}).coating = null;
+        refreshPreview();
+        queueSave();
+        paintBar();
+        return;
+      }
       finish();
       paintBar();
     });
@@ -3032,12 +3378,12 @@ async function start() {
     applyQuality();
     queueSave();
   };
-  let work = el("select", monitor);
+  let workSelect = el("select", monitor);
   ["Строительство · авто", "Полное качество", "Облегчённое"].forEach((v) =>
-    work.add(new Option(v)),
+    workSelect.add(new Option(v)),
   );
-  work.onchange = () => {
-    prefs.work = work.selectedIndex;
+  workSelect.onchange = () => {
+    prefs.work = workSelect.selectedIndex;
     queueSave();
   };
   let power = el("label", monitor),
@@ -3052,7 +3398,7 @@ async function start() {
     grades.selectedIndex = quality;
     check.checked = prefs.auto;
     eco.checked = prefs.energy;
-    work.selectedIndex = prefs.work;
+    workSelect.selectedIndex = prefs.work;
   };
   function download(name, obj) {
     if (!obj) return note("Копии пока нет");
@@ -3066,7 +3412,7 @@ async function start() {
   }
   btn(monitor, "Диагностика", "↓ Отчёт", () =>
     download("Garden-051", {
-      version: "0.5.1",
+      version: "0.6.0",
       diagnostics: info.textContent,
       screen: [innerWidth, innerHeight],
       browser: navigator.userAgent,
@@ -3223,7 +3569,10 @@ async function start() {
   let defaults = structuredClone(prefs);
   $("nav").insertBefore($("#design"), $("#camera"));
   $("#design").addEventListener("click", () => {
-    if (!design.panel.hidden) setMode("view");
+    if (!design.panel.hidden) {
+      if (builder.d) design.panel.hidden = true;
+      setMode("view");
+    }
   });
 
   let saved;
@@ -3233,6 +3582,14 @@ async function start() {
     console.warn("Storage unavailable", e);
   }
   if (saved?.v === 1 || saved?.v === 2) {
+    if (!saved.livingGarden && !(await load("backup-before-060")))
+      await save(saved, "backup-before-060");
+    memory = saved.memory || {};
+    work = await load(draftKey);
+    try {
+      const a = localStorage.getItem(draftKey);
+      if (a !== null) work = JSON.parse(a);
+    } catch {}
     if (!saved.builder && !(await load("backup-before-051")))
       await save(saved, "backup-before-051");
     if (!saved.design && !(await load("backup-before-050")))
@@ -3256,13 +3613,14 @@ async function start() {
     started = true;
     $("#intro").hidden = true;
     if (
+      !saved.livingGarden ||
       !saved.creative ||
       saved.v === 1 ||
       !saved.botanical ||
       saved.living?.format !== 1 ||
       saved.living?.aquatic !== 2
     )
-      await save(snapshot());
+      await save({ ...snapshot(), pet: saved.pet ?? null });
   } else {
     add("bonsai", -2.7, -2.2);
     add("lantern", 2.9, -1.8);
@@ -3272,8 +3630,35 @@ async function start() {
   }
   status.hidden = true;
   setMode("view");
+  cat = new Companion({
+    scene,
+    camera,
+    canvas,
+    controls,
+    get terrain() {
+      return terrain;
+    },
+    items: () => items,
+    builder,
+    living,
+    hit,
+    note,
+    queueSave,
+    available: () => started && mode === "view" && !$("footer").hidden,
+    place: (id) => {
+      setMode("build");
+      let b = document.querySelector('[data-tool="' + id + '"]');
+      b.click();
+    },
+  });
+  cat.restore(saved?.pet);
+  if (work?.route) leave(() => {}, true);
   window.__gardenLabTest = {
     state: () => ({
+      metrics: { ...renderer.info.render },
+      pet: cat.snapshot(),
+      activity: cat.action,
+      work,
       design: { ...design.settings },
       started,
       routes: structuredClone(builder.list),
@@ -3402,6 +3787,7 @@ async function start() {
     }
     if (dirty) {
       terrain.update(paintRegion);
+      if (cat) cat.trail.epoch = now;
       paintRegion = null;
       dirty = false;
     }
@@ -3421,6 +3807,7 @@ async function start() {
           camera.position.distanceTo(o.mesh.position) * (1 + pressure * 0.32),
         );
     tickEditor(now);
+    routeHandles();
     let rainTarget = living.state.settings.rain ? 1 : 0;
     if (Math.abs(rainTarget - rainMix) > 0.002) {
       rainMix +=
@@ -3430,6 +3817,7 @@ async function start() {
         if (prop(o.type)) finishSurface(o.mesh, o.coating, o.seed, rainMix);
     }
     builder.tick(dt, night);
+    cat.tick(dt, now / 1000, night, quality, pressure);
     living.update(dt, now / 1000, night, Math.min(quality, 2), wind.value);
     living.render(camera, Math.min(quality, 2), controls.target);
     renderer.shadowMap.autoUpdate = false;

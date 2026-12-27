@@ -157,7 +157,9 @@ export class Builder {
     this.draw();
   }
   start(k, old) {
-    this.d = structuredClone(old || fresh(k));
+    this.d = structuredClone(old || { ...fresh(k), ...this.env.preset(k) });
+    this.base = JSON.stringify(this.d);
+    this.more = false;
     this.index = 0;
     this.part = 0;
     this.panel.hidden = false;
@@ -293,7 +295,7 @@ export class Builder {
       );
     let old = this.list.find((a) => a.id === r.id),
       p = r.points;
-    button("‹ Каталог", () => this.close());
+    button("‹ Каталог", () => this.env.leave());
     node("b", row, names[k]);
     button(
       "✓ Готово",
@@ -370,6 +372,59 @@ export class Builder {
       r.m = v;
       delete r.color;
     });
+    const quick = (t, values) =>
+      button(t, () => {
+        Object.assign(r, values);
+        refresh();
+      });
+    if (k === 1) {
+      quick("━ Прямой", { h: 0, bend: 0 });
+      quick("⌒ Арка", { h: 0.45, bend: 0 });
+      quick("∿ Изгиб", { bend: 0.55, h: 0.24 });
+    } else
+      for (let j = 0; j < 3; j++)
+        quick(
+          (k === 0
+            ? ["Узкая", "Средняя", "Широкая"]
+            : ["Низкая", "Средняя", "Высокая"])[j],
+          k === 0 ? { w: [0.42, 0.75, 1.22][j] } : { h: [0.46, 0.86, 1.36][j] },
+        );
+    button(
+      this.more ? "Свернуть" : "Ещё",
+      () => {
+        this.more = !this.more;
+        refresh();
+      },
+      this.more,
+    );
+    if (k !== 3) {
+      pick(
+        "Оформление",
+        ["Оформление", "Просто", "Лесное", "Вечернее"],
+        0,
+        (j) => {
+          if (j)
+            Object.assign(r, {
+              moss: j === 2,
+              grass: j === 2,
+              rocks: j === 2,
+              lamp: j === 3,
+              vine: j === 2,
+              flowers: j === 2,
+              carve: j === 3,
+              border: j === 3,
+            });
+        },
+      );
+    }
+    button("Сброс", () => {
+      let x = fresh(k);
+      this.d = { ...x, id: r.id, seed: r.seed, points: p, parts: r.parts };
+      refresh();
+    });
+    if (!this.more) return;
+    row = node("div", P);
+    row.className = "strip";
     let color = node("input", row);
     color.type = "color";
     color.value = r.color || palette[k][r.m];
@@ -492,6 +547,8 @@ export class Builder {
     }
   }
   draw() {
+    if (this.d && this.base !== JSON.stringify(this.d))
+      this.env.changed(this.d);
     this.invalid = false;
     this.gates = [];
     this.lights = [];
