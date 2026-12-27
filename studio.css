@@ -1,0 +1,300 @@
+:root {
+  --glass: #f9f9eff0;
+  --ink: #284b40;
+}
+footer,
+header nav,
+#rail,
+.monitor[open],
+#cleanup {
+  backdrop-filter: blur(16px);
+  box-shadow: 0 6px 24px #20332c25;
+  border: 1px solid #ffffff99;
+  border-radius: 20px;
+}
+footer,
+footer:has(#editbar) {
+  max-width: 790px;
+  max-height: 43dvh;
+  padding: 7px 12px;
+}
+#rail,
+.monitor[open],
+#cleanup {
+  background: var(--glass);
+  color: var(--ink);
+  padding: 8px;
+  z-index: 12;
+}
+#rail {
+  position: absolute;
+  left: 12px;
+  top: 18%;
+  display: grid;
+  gap: 3px;
+  max-height: 48dvh;
+  overflow: auto;
+}
+body:not([data-mode="build"]) #rail,
+.drawing #rail,
+.drawing #tools,
+.drawing .foothead,
+.monitor:not([open]),
+body[data-mode="view"] footer:not(:has(#windPanel[open])) .foothead {
+  display: none !important;
+}
+#rail button {
+  width: 39px;
+  height: 39px;
+  padding: 3px;
+  font-size: 19px;
+  border: 0;
+  border-radius: 13px;
+}
+#rail button:hover,
+#routes button.active {
+  background: #386652;
+  color: white;
+}
+.monitor[open] {
+  position: absolute;
+  top: calc(65px + env(safe-area-inset-top));
+  right: 10px;
+  width: min(410px, 94vw);
+  line-height: 1.75;
+  max-height: 68dvh;
+  overflow: auto;
+}
+.monitor summary {
+  font-size: 14px;
+  font-weight: 600;
+}
+#cleanup {
+  padding: 21px;
+  width: min(370px, 95vw);
+  font-size: 14px;
+}
+#cleanup label {
+  display: block;
+  margin: 10px auto;
+}
+#cleanup::backdrop {
+  background: #142c2466;
+}
+#routes .strip,
+.shelf,
+.categories {
+  padding: 4px 1px;
+  gap: 6px;
+  scrollbar-width: thin;
+}
+#routes .strip {
+  min-height: 42px;
+}
+#routes label,
+#editbar .strip label {
+  display: flex;
+  gap: 5px;
+  font-size: 11px;
+  align-items: center;
+}
+#routes input[type="range"],
+.shelf input[type="range"],
+#editbar .strip input[type="range"] {
+  width: 85px;
+}
+#routes button,
+#routes select,
+.shelf > *,
+.monitor button,
+#cleanup button,
+select,
+input[type="search"] {
+  border-radius: 11px;
+  font: 500 12px system-ui;
+  padding: 8px;
+  color: inherit;
+  background: #ffffffa8;
+  border: 1px solid #36554526;
+  min-height: 34px;
+}
+#routes button.active,
+#cleanup button.active {
+  background: #356454;
+  color: white;
+}
+#routes select {
+  max-width: 154px;
+}
+#routes input[type="color"],
+#editbar input[type="color"] {
+  border: none;
+  width: 33px;
+  padding: 2px;
+  border-radius: 9px;
+}
+.shelf input[type="search"] {
+  flex: 1;
+  min-width: 115px;
+  width: 130px;
+}
+#tools:has(#editbar) .toolrow {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 77px;
+  grid-template-rows: repeat(var(--rows, 1), 75px);
+  gap: 5px;
+  overflow-x: auto;
+}
+#tools:has(#editbar) .toolrow img {
+  height: 44px;
+  width: 48px;
+  object-fit: contain;
+}
+#tools:has(#editbar) .toolrow button {
+  width: 77px;
+  padding: 2px;
+  border-radius: 13px;
+  overflow: hidden;
+}
+.toolrow span {
+  white-space: normal;
+  line-height: 1.1;
+}
+#tools.fold .shelf,
+#tools.fold .toolrow,
+#tools:has(#editbar details[open]) .shelf,
+#tools:has(#editbar details[open]) .toolrow {
+  display: none;
+}
+body[data-mode="view"] footer {
+  width: 105px;
+  left: auto;
+  right: 13px;
+}
+body[data-mode="view"] footer:has(#windPanel[open]) {
+  width: 260px;
+}
+@media (max-width: 720px), (max-height: 580px) {
+  #rail {
+    left: 5px;
+    top: 17%;
+    padding: 4px;
+    max-height: 41dvh;
+  }
+  #rail button {
+    width: 34px;
+    height: 34px;
+  }
+  footer,
+  footer:has(#editbar) {
+    padding: 4px 7px;
+    max-height: 40dvh;
+    left: 5px;
+    right: 5px;
+  }
+  #tools:has(#editbar) > .categories:not(#bonsaiPalette),
+  body[data-mode="build"] #windPanel {
+    display: none;
+  }
+  #tools:has(#editbar) .toolrow {
+    grid-auto-columns: 68px;
+    grid-template-rows: repeat(var(--rows, 1), 65px);
+  }
+  #tools:has(#editbar) .toolrow button {
+    width: 68px;
+  }
+  #tools:has(#editbar) .toolrow img {
+    height: 35px;
+  }
+  .shelf select {
+    max-width: 113px;
+  }
+  #fps {
+    display: none;
+  }
+}
+.dark #rail,
+.dark .monitor,
+.dark #cleanup {
+  color: #f9f7dc;
+}
+.dark
+  :is(#routes, .shelf, .monitor, #cleanup, #editbar)
+  :is(select, button, input[type="search"]) {
+  background: #324847;
+  color: #fff9e9;
+}
+.dark #routes button.active,
+.dark #cleanup button.active {
+  background: #c9dcad;
+  color: #213b33;
+}
+.dark input::placeholder {
+  color: #ced8cf;
+}
+input[type="range"] {
+  accent-color: #65896b;
+}
+#rail {
+  max-height: 39dvh;
+}
+body[data-mode="build"] #windPanel,
+.drawing #windPanel {
+  display: none;
+}
+body.drawing footer {
+  max-height: 37dvh;
+}
+#routes select {
+  min-width: 95px;
+}
+#rail {
+  max-height: 42dvh;
+  top: calc(120px + env(safe-area-inset-top));
+  padding: 5px;
+  scrollbar-width: thin;
+}
+#rail button {
+  height: clamp(30px, 4.55dvh, 39px);
+  width: 36px;
+}
+header nav #design {
+  display: grid;
+}
+@media (max-width: 720px) {
+  header nav button,
+  header nav #design {
+    width: min(10.2vw, 38px);
+  }
+  #rail {
+    top: calc(126px + env(safe-area-inset-top));
+  }
+  #rail button {
+    height: 36px;
+  }
+  #tools .shelf select {
+    max-width: 132px;
+  }
+  .shelf {
+    scrollbar-width: none;
+  }
+}
+@media (max-height: 570px) {
+  #rail {
+    top: 90px;
+    max-height: 39dvh;
+  }
+}
+#rail button {
+  min-height: 0 !important;
+  height: clamp(32px, 4.6dvh, 41px);
+}
+#rail {
+  padding: 5px;
+  max-height: 43dvh;
+  gap: 2px;
+}
+body.dark .shelf select {
+  background: #324847;
+}

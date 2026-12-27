@@ -135,6 +135,7 @@ try {
   await page.click("#camera");
   assert.equal((await state()).camEdit, false);
   await page.click("[data-mode=build]");
+  await page.click("[data-tool=rock]");
   let count = (await state()).items;
   let rock = await page.evaluate(() => window.__gardenLabTest.point(-1, 1));
   await page.mouse.click(rock.x, rock.y);
@@ -148,7 +149,7 @@ try {
   await page.waitForTimeout(1000);
   assert.deepEqual((await state()).lastItem, placed, "rock does not roll");
   await page.screenshot({ path: "test-results/build.png" });
-  await page.getByRole("button", { name: "Деревья", exact: true }).click();
+  await page.selectOption('[aria-label="Разделы каталога"]', "Деревья");
   await page.click("[data-tool=maple]");
   let maple = await page.evaluate(() => window.__gardenLabTest.point(0, -2.5));
   await page.mouse.click(maple.x, maple.y);
@@ -266,7 +267,7 @@ try {
   await ready(bp);
   await bp.click("#empty");
   await bp.click("[data-mode=build]");
-  await bp.getByRole("button", { name: "Цветы", exact: true }).click();
+  await bp.selectOption('[aria-label="Разделы каталога"]', "Цветы");
   await bp.click("[data-tool=tulip]");
   await bp.click('[data-bonsai-color="3"]');
   await bp.locator("#plantSize").evaluate((e) => {
@@ -353,7 +354,7 @@ try {
   assert.equal((await ast()).living.ponds, 1);
   assert.ok((await ast()).living.depth > 0.2);
   await ap.click('[data-mode="build"]');
-  await ap.getByText("Водоём", { exact: true }).click();
+  await ap.selectOption('[aria-label="Разделы каталога"]', "Водоём");
   await ap.click('[data-living-tool="classic"]');
   await tapAt(1, 0, true);
   assert.equal((await ast()).living.fish, 1);

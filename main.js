@@ -1,3 +1,6 @@
+import { Builder, curve } from "./builder.js";
+import { finishSurface } from "./workshop.js";
+import "./studio.css";
 import {
   catalog,
   sections,
@@ -41,7 +44,7 @@ import {
   defaultVariant,
 } from "./art.js";
 import { load, save } from "./storage.js";
-import { fill, recover } from "./basin.js";
+import { archive, fill, recover } from "./basin.js";
 import { collection } from "./water-ui.js";
 import { LivingWater, waterObject } from "./water.js";
 import { installLivingPanel } from "./water-ui.js";
@@ -121,7 +124,10 @@ async function start() {
     brushRing = null;
   scene.add(terrain.mesh);
   const prefs = {
-    free: false,
+    free: true,
+    energy: true,
+    work: 0,
+    favorites: [],
     snap: true,
     repeat: false,
     auto: true,
@@ -167,7 +173,7 @@ async function start() {
   const micro = new MicroNature(scene);
   function refreshNature() {
     earth.update(terrain);
-    micro.update(terrain, density, quality);
+    micro.update(terrain, density, Math.min(quality, 2));
   }
   function rebuildCollider() {
     earth.update(terrain);
@@ -229,6 +235,14 @@ async function start() {
     return { p: new T.Vector3(x, y, z), q };
   }
   function poseExtra(o, p, q) {
+    if (o.deck) {
+      let r = builder.list.find((a) => a.id === o.deck.id);
+      if (r) {
+        p.copy(curve(r, 0, terrain).at(o.deck.t, o.deck.d));
+        q.setFromAxisAngle(UP, o.rotation || 0);
+      }
+    }
+
     if (o.support != null) {
       let base = items.find((a) => a.id === o.support);
       if (base) p.y = base.mesh.position.y + (o.rise || 0);
@@ -249,8 +263,10 @@ async function start() {
     poseExtra(o, p, q);
     o.mesh.scale.setScalar(o.size);
     if (o.contact)
-      o.contact.visible = Math.abs(o.lift || 0) < 0.09 && o.support == null;
+      o.contact.visible =
+        !o.deck && Math.abs(o.lift || 0) < 0.09 && o.support == null;
     o.mesh.position.copy(p);
+    if (prop(o.type)) finishSurface(o.mesh, o.coating, o.seed, rainMix);
     o.mesh.quaternion.copy(q);
     physicsDirty = true;
     o.body.setTranslation(p, true);
@@ -413,6 +429,8 @@ async function start() {
     return {
       v: 2,
       creative: 1,
+      builder: 1,
+      routes: structuredClone(builder.list),
       design: { ...design.settings },
       prefs: structuredClone(prefs),
       botanical: 1,
@@ -422,6 +440,8 @@ async function start() {
       weights: terrain.weights.map((a) => Array.from(a)),
       items: items.map((o) => ({
         id: o.id,
+        deck: o.deck,
+        coating: o.coating,
         lift: o.lift,
         tx: o.tx,
         tz: o.tz,
@@ -485,6 +505,7 @@ async function start() {
       s.weights.forEach((w, i) => terrain.weights[i].set(w));
     }
     design.load(s.design);
+    builder.load(s.routes);
     living.load(s.living);
     terrain.update();
     rebuildCollider();
@@ -502,15 +523,29 @@ async function start() {
         o.seed,
         o.id,
       );
-      for (const k of ["lift", "tx", "tz", "locked", "support", "rise"])
+      for (const k of [
+        "lift",
+        "tx",
+        "tz",
+        "locked",
+        "support",
+        "rise",
+        "deck",
+        "coating",
+      ])
         restored[k] = raw[k];
     }
     for (const k of ["free", "snap", "repeat", "auto"])
       if (typeof s.prefs?.[k] === "boolean") prefs[k] = s.prefs[k];
+    prefs.favorites = Array.isArray(s.prefs?.favorites)
+      ? s.prefs.favorites
+      : [];
+    prefs.work = s.prefs?.work || 0;
+    prefs.energy = s.prefs?.energy !== false;
     prefs.tips = { ...s.prefs?.tips };
     syncAll();
     night = !!s.night;
-    quality = Number.isInteger(s.quality) ? clamp(s.quality, 0, 2) : 1;
+    quality = Number.isInteger(s.quality) ? clamp(s.quality, 0, 3) : 1;
     density = densitiesOf(s.density);
     soft = s.soft ?? 0.7;
     radius = s.radius ?? 0.75;
@@ -557,7 +592,11 @@ async function start() {
       items = restored;
       change(items, entry.decor);
       applyLight();
-    } else loadSnapshot({...entry,design:design.settings});
+    } else if (entry.resetAll) {
+      dst.at(-1).resetAll = true;
+      loadSnapshot(entry);
+      keepPrefs = structuredClone(prefs);
+    } else loadSnapshot({ ...entry, design: design.settings });
     Object.assign(prefs, keepPrefs);
     if (living.state.ponds.some((p) => p.id === selected))
       living.selected = selected;
@@ -598,7 +637,7 @@ async function start() {
         let b = o.mesh.userData.bulb;
         b.material.emissiveIntensity = night ? 2.2 * design.settings.glow : 0;
       }
-    document.body.classList.toggle("dark", night || design.settings.env===3);
+    document.body.classList.toggle("dark", night || design.settings.env === 3);
     $("#night").innerHTML = icon(night ? "sun" : "moon");
   }
   let framed = false;
@@ -620,20 +659,22 @@ async function start() {
     camera.updateProjectionMatrix();
   }
   function applyQuality() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.35, 1.8][quality]));
-    sun.shadow.mapSize.setScalar([512, 1024, 2048][quality]);
+    renderer.setPixelRatio(
+      Math.min(devicePixelRatio, [1, 1.35, 1.8, 2.25][quality]),
+    );
+    sun.shadow.mapSize.setScalar([512, 1024, 2048, 3072][quality]);
     if (sun.shadow.map) {
       sun.shadow.map.dispose();
       sun.shadow.map = null;
     }
     $("#quality").innerHTML = icon("quality");
-    $("#quality").title = ["Низкое", "Среднее", "Высокое"][quality];
+    $("#quality").title = ["Низкое", "Среднее", "Высокое", "Ультра"][quality];
     $("#quality").setAttribute(
       "aria-label",
       "Качество: " + $("#quality").title,
     );
     resize();
-    micro.update(terrain, density, quality);
+    micro.update(terrain, density, Math.min(quality, 2));
   }
   $("#wind").oninput = (e) => {
     wind.value = +e.target.value;
@@ -645,7 +686,7 @@ async function start() {
     queueSave();
   };
   $("#quality").onclick = () => {
-    quality = (quality + 1) % 3;
+    quality = (quality + 1) % 4;
     applyQuality();
     queueSave();
   };
@@ -725,7 +766,7 @@ async function start() {
           : "");
   let category = "Все";
   const thumbs = {};
-  function createThumbs() {
+  function createThumbs(want = () => true) {
     let r;
     try {
       r = new T.WebGLRenderer({
@@ -747,7 +788,7 @@ async function start() {
         ...builds,
         ...collection.map(([k]) => ["pond-" + k]),
       ]) {
-        if (id === "delete") continue;
+        if (id === "delete" || thumbs[id] || !want(id)) continue;
         let ob = id.startsWith("pond-")
           ? waterObject(id.slice(5))
           : model(id.startsWith("rock") ? "rock" : id, v);
@@ -896,6 +937,9 @@ async function start() {
   }
 
   function setMode(m, keep = false) {
+    clearRemove();
+    if (builder.d) builder.close();
+    document.body.dataset.mode = m;
     resetEdit();
     mode = m;
     stroke = false;
@@ -924,6 +968,8 @@ async function start() {
         back.onclick = () => setMode(m === "pool" ? "land" : "build", true);
         panel.append(back);
       }
+      if (m === "water" && !thumbs["pond-" + collection[0][0]])
+        createThumbs((id) => id.startsWith("pond-"));
       installLivingPanel(
         panel,
         m,
@@ -931,7 +977,7 @@ async function start() {
         checkpoint,
         waterCommit,
         queueSave,
-        () => quality,
+        () => Math.min(quality, 2),
         thumbs,
       );
       if (m === "water") {
@@ -1100,7 +1146,7 @@ async function start() {
           (label, i) =>
             slider(content, label, 0, 100, 5, density[i], (v) => {
               density[i] = v;
-              micro.update(terrain, density, quality);
+              micro.update(terrain, density, Math.min(quality, 2));
               queueSave();
             }),
         );
@@ -1109,7 +1155,10 @@ async function start() {
       }
     }
     syncCamera();
-    if (m === "build") choose();
+    if (m === "build") {
+      select();
+      catalogUI();
+    }
   }
   document.querySelectorAll("[data-mode]").forEach((b) => {
     b.innerHTML = icon(b.dataset.mode);
@@ -1132,7 +1181,7 @@ async function start() {
     $("footer").hidden = false;
     $("#show").hidden = true;
   };
-  createThumbs();
+  // Thumbnails are generated on demand.
   const ray = new T.Raycaster(),
     ndc = new T.Vector2(),
     canvas = renderer.domElement;
@@ -1234,6 +1283,11 @@ async function start() {
       mode === "view" &&
       Math.hypot(viewStart.x - e.clientX, viewStart.y - e.clientY) < 6
     ) {
+      if (builder.toggle(e)) {
+        queueSave();
+        viewStart = null;
+        return;
+      }
       let pt = aquaticHit(e);
       if (pt) living.wave(pt.x, pt.z);
     }
@@ -1262,10 +1316,11 @@ async function start() {
       if (!tool.startsWith("mat")) {
         if (living.state.ponds.length) living.reflow();
         rebuildCollider();
+        builder.draw();
         syncAll();
         earth.update(terrain);
       }
-      micro.update(terrain, density, quality);
+      micro.update(terrain, density, Math.min(quality, 2));
       queueSave();
       return;
     }
@@ -1284,6 +1339,7 @@ async function start() {
     return hit(e, [...living.surfaces.map((a) => a.w), terrain.mesh])?.point;
   }
   function waterCommit() {
+    builder.draw();
     living.rebuild();
     syncAll();
     refreshNature();
@@ -1371,7 +1427,14 @@ async function start() {
     }
     const previous = snapshot();
     let ok = ["classic", "veil"].includes(kind)
-      ? living.addFish(pond, p.x, p.z, kind, cfg.fishColor || 0, quality)
+      ? living.addFish(
+          pond,
+          p.x,
+          p.z,
+          kind,
+          cfg.fishColor || 0,
+          Math.min(quality, 2),
+        )
       : ["fall", "tiers"].includes(kind)
         ? living.addFall(pond, p.x, p.z, cfg.fallWidth, cfg.fallHeight, kind)
         : kind === "remove"
@@ -1497,7 +1560,16 @@ async function start() {
     drag = null,
     brushStart = null,
     collapsed = false;
-  const extra = ["lift", "tx", "tz", "locked", "support", "rise"];
+  const extra = [
+    "lift",
+    "tx",
+    "tz",
+    "locked",
+    "support",
+    "rise",
+    "deck",
+    "coating",
+  ];
   const data = (o) => ({
     id: o.id,
     type: o.type,
@@ -1516,6 +1588,7 @@ async function start() {
     return b;
   };
   const glyph = {
+    pick: "M14 5l5 5m-8-3 6 6M5 15l7-7 4 4-7 7-5 1zM14 6l3-3a2.8 2.8 0 0 1 4 4l-3 3",
     "↖": "M4 3l6 17 2-7 8-2Z M12 13l7 7",
     "◇": "M12 3 2 9l10 6 10-6Z M2 14l10 6 10-6",
     "⊥": "M4 20h16 M12 3v13m-5-5 5 5 5-5",
@@ -1596,6 +1669,7 @@ async function start() {
     o.rise = 0;
   }
   function drop(a) {
+    a = dependents(a);
     for (let o of items) if (a.some((x) => x.id === o.support)) detach(o);
     a.forEach(removeItem);
     applyLight();
@@ -1684,7 +1758,8 @@ async function start() {
     return a.every(
       (d) =>
         inside(d.x, d.z, 0.35) &&
-        (prefs.free ||
+        (d.deck ||
+          prefs.free ||
           (terrain.wet(d.x, d.z) < 0.012 &&
             !items.some(
               (o) =>
@@ -1697,6 +1772,39 @@ async function start() {
   function at(e) {
     let ground = hit(e, [terrain.mesh]);
     if (!ground) return null;
+    if (prefs.snap && batch.length === 1) {
+      let deck = hit(e, builder.root.children),
+        r = deck?.object.userData.keys?.[deck.instanceId]?.r;
+      if (r?.k === 1 && deck.distance < ground.distance) {
+        let line = curve(r, 0, terrain),
+          best = Infinity,
+          res;
+        for (let j = 0; j <= 220; j++) {
+          let t = j / 220,
+            p = line.at(t),
+            x = deck.point.x - p.x,
+            z = deck.point.z - p.z,
+            dist = x * x + z * z;
+          if (dist < best) {
+            best = dist;
+            res = {
+              x: deck.point.x,
+              z: deck.point.z,
+              deck: {
+                id: r.id,
+                t,
+                d: clamp(
+                  x * Math.cos(p.yaw) - z * Math.sin(p.yaw),
+                  -r.w / 2,
+                  r.w / 2,
+                ),
+              },
+            };
+          }
+        }
+        return res;
+      }
+    }
     if (prefs.free && prefs.snap && batch.length === 1) {
       let list = items.filter(
         (o) => action !== "move" || !selection.includes(o),
@@ -1740,6 +1848,7 @@ async function start() {
         batch.length === 1 ||
         !batch.some((t) => t.id != null && t.id === a.support)
       ) {
+        a.deck = pos.deck;
         a.support = pos.support;
         a.rise = pos.rise;
       }
@@ -2000,6 +2109,11 @@ async function start() {
         select: multi ? "Добавляй предметы к выделению" : "Коснись предмета",
       }[action] + (prefs.free ? " · Свободно" : "");
     if (action === "erase") {
+      let f = el("select", row);
+      f.add(new Option("Все категории", ""));
+      for (let v of groups) f.add(new Option(v, v));
+      f.value = filter;
+      f.onchange = () => (filter = f.value);
       slider(
         bar,
         "Радиус",
@@ -2078,6 +2192,7 @@ async function start() {
         )[i];
       }
     }
+    if (!active && !group && prop(source.type)) materials(bar, source);
     let details = el("details", bar);
     details.open = opened;
     el("summary", details).textContent = group
@@ -2173,6 +2288,17 @@ async function start() {
   function tickEditor(now) {
     let lights = night
       ? items
+          .concat(
+            builder.lights.map((position, i) => ({
+              id: "l" + i,
+              mesh: {
+                position,
+                userData: {
+                  bulb: { getWorldPosition: (v) => v.copy(position) },
+                },
+              },
+            })),
+          )
           .filter((o) => o.mesh.userData.bulb)
           .sort(
             (a, b) =>
@@ -2243,13 +2369,15 @@ async function start() {
         );
       return (
         !o.locked &&
+        (!filter || classify(o) === filter) &&
         Math.hypot(p.x - prev.x - t * dx, p.z - prev.z - t * dz) < eraseRadius
       );
     });
     if (a.length) {
-      if (!press.changed) checkpoint(true);
+      if (!press.targets) press.targets = new Set();
+      for (let o of a) press.targets.add(o);
+      previewRemoval(press.targets);
       press.changed = true;
-      drop(a);
     }
   }
   canvas.addEventListener("pointerdown", (e) => {
@@ -2297,6 +2425,7 @@ async function start() {
     }
   });
   canvas.addEventListener("pointercancel", () => {
+    clearRemove();
     press = null;
     rect.hidden = true;
     queueSave();
@@ -2304,9 +2433,15 @@ async function start() {
   canvas.addEventListener("pointerup", (e) => {
     if (!press || mode !== "build" || camEdit) return;
     let p = press;
+    clearRemove();
     press = null;
     rect.hidden = true;
     if (action === "erase") {
+      clearRemove();
+      if (p.targets?.size) {
+        checkpoint(true);
+        drop([...p.targets]);
+      }
       queueSave();
       return;
     }
@@ -2324,6 +2459,10 @@ async function start() {
       return;
     }
     if (p.moved || Math.hypot(p.x - e.clientX, p.y - e.clientY) > 6) return;
+    if (builder.d) {
+      builder.click(e);
+      return;
+    }
     if (batch.length && action !== "delete" && !e.shiftKey) {
       let pos = at(e);
       if (pos) commit(pos);
@@ -2339,11 +2478,29 @@ async function start() {
           .filter(Boolean),
       ),
     ];
+    if (
+      !hits.length &&
+      ["select", "delete"].includes(action) &&
+      builder.click(e)
+    ) {
+      let remove = action === "delete";
+      select();
+      if (remove && !builder.d.locked) {
+        builder.env.commit(builder.d, true);
+        builder.close();
+      }
+      return;
+    }
     if (!hits.length) {
       if (!multi) select();
       return;
     }
     let o = hits[0];
+    if (action === "pipette") {
+      select([o]);
+      begin("copy");
+      return;
+    }
     if (action === "delete") {
       if (!o.locked) {
         checkpoint(true);
@@ -2372,8 +2529,18 @@ async function start() {
       history(e.shiftKey ? "redo" : "undo");
       return;
     }
-    if (mode !== "build") return;
-    if (e.key === "Escape") select();
+    if (mode !== "build" || cleanup.open) return;
+    if (e.key === "Escape") {
+      if (builder.d) builder.close();
+      select();
+    }
+    if (builder.d) {
+      if (e.key === "Enter")
+        builder.panel.querySelector("button.active")?.click();
+      return;
+    }
+    if (!e.metaKey && !e.ctrlKey)
+      document.querySelector('#rail [data-key="' + e.code + '"]')?.click();
     if (e.metaKey && e.code === "KeyD") {
       e.preventDefault();
       begin("copy");
@@ -2400,6 +2567,26 @@ async function start() {
     peak = 0;
   function stats(now, frames, start) {
     let fps = (frames * 1000) / (now - start);
+    let light = mode === "build" && prefs.work === 2,
+      auto = prefs.auto && !(mode === "build" && prefs.work === 1);
+    pressure = light
+      ? 3
+      : auto
+        ? clamp(pressure + (fps < 39 ? 1 : fps > 51 ? -1 : 0), 0, 3)
+        : 0;
+    for (let m of scene.children)
+      if (m.isPoints && m.geometry.attributes.position.count === 98)
+        m.geometry.setDrawRange(0, 98 - pressure * 18);
+    let ratio =
+      Math.min(devicePixelRatio, [1, 1.35, 1.8, 2.25][quality]) *
+      (1 -
+        pressure *
+          (prefs.energy && matchMedia("(pointer:coarse)").matches
+            ? 0.14
+            : 0.1));
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+    if (frames > 2) lowFPS = Math.min(lowFPS, fps);
+
     slow = fps < 18 ? slow + 1 : 0;
     budget = prefs.auto && fps < 38 ? 2 : 4;
     const { render, memory } = renderer.info;
@@ -2407,6 +2594,11 @@ async function start() {
       Math.round(fps) + " FPS",
       ((now - start) / frames).toFixed(1) + " мс",
       "пик " + Math.round(peak) + " мс",
+      "Мин " + (isFinite(lowFPS) ? Math.round(lowFPS) : "—"),
+      builder.list.length + " конструкций",
+      $("#quality").title,
+      "×" + renderer.getPixelRatio().toFixed(2),
+      navigator.onLine ? "Онлайн" : "Офлайн",
       items.length + " объектов",
       render.triangles + " △",
       render.calls + " вызовов",
@@ -2431,7 +2623,7 @@ async function start() {
   }
   btn(options, "Скачать резервную копию", "↓ Скачать", () => {
     let a = document.createElement("a");
-    a.download = "Garden-0.5.0.json";
+    a.download = "Garden-0.5.1.json";
     a.href = URL.createObjectURL(
       new Blob([JSON.stringify(snapshot())], { type: "application/json" }),
     );
@@ -2518,6 +2710,522 @@ async function start() {
       b.instanceMatrix.needsUpdate = true;
     }
   }
+  let rainMix = 0,
+    pressure = 0,
+    lowFPS = Infinity,
+    filter = "",
+    overlays = [];
+  const groups = [
+    "Растения и деревья",
+    "Камни",
+    "Мебель",
+    "Архитектура",
+    "Освещение",
+    "Дорожки",
+    "Мосты",
+    "Ограждения",
+    "Водные обитатели и растения",
+  ];
+  function classify(o) {
+    let c = categoryOf(o.type);
+    return groups[
+      aquaticDecor.includes(o.type)
+        ? 8
+        : isPlant(o.type)
+          ? 0
+          : o.type === "rock"
+            ? 1
+            : c === "Мебель" || c === "Уютные мелочи"
+              ? 2
+              : ["Свет", "Освещение"].includes(c)
+                ? 4
+                : c === "Дорожки"
+                  ? 5
+                  : c === "Мостики"
+                    ? 6
+                    : c === "Ограждения"
+                      ? 7
+                      : 3
+    ];
+  }
+  function clearRemove() {
+    for (let m of overlays) {
+      m.removeFromParent();
+      m.dispose();
+    }
+    overlays = [];
+  }
+  function previewRemoval(objects) {
+    clearRemove();
+    for (let o of objects) {
+      let m = new T.Box3Helper(new T.Box3().setFromObject(o.mesh), 0xd94836);
+      scene.add(m);
+      overlays.push(m);
+    }
+  }
+  function dependents(a) {
+    let ids = new Set(a.map((o) => o.id)),
+      more = [];
+    for (let j = 0; j <= items.length; j++) {
+      let children = items.filter(
+        (o) => !ids.has(o.id) && ids.has(o.support) && !o.locked,
+      );
+      if (!children.length) break;
+      for (let o of children) {
+        ids.add(o.id);
+        more.push(o);
+      }
+    }
+    if (
+      more.length &&
+      confirm(
+        "Удалить и предметы сверху (" +
+          more.length +
+          ")? Отмена оставит их в саду.",
+      )
+    )
+      return a.concat(more);
+    for (let o of items)
+      if (a.some((x) => x.id === o.support) && !o.locked) {
+        o.support = null;
+        o.lift = 0;
+        syncItem(o);
+      }
+    return a;
+  }
+  const builder = new Builder(scene, {
+    hit,
+    terrain: () => terrain,
+    note,
+    commit(r, remove) {
+      checkpoint();
+      if (remove) {
+        let children = items.filter((o) => o.deck?.id === r.id && !o.locked);
+        if (
+          children.length &&
+          confirm("Удалить декор на мосту? Отмена перенесёт его на землю.")
+        )
+          drop(children);
+        for (let o of items)
+          if (o.deck?.id === r.id) {
+            if (o.locked) detach(o);
+            o.deck = null;
+          }
+        builder.list = builder.list.filter((a) => a.id !== r.id);
+      } else {
+        let j = builder.list.findIndex((a) => a.id === r.id);
+        if (j < 0) builder.list.push(r);
+        else builder.list[j] = r;
+      }
+      finish();
+    },
+  });
+  function catalogUI() {
+    let root = $("#tools"),
+      bar = root.querySelector(".categories:not(#bonsaiPalette)"),
+      row = root.querySelector(".toolrow");
+    let top = el("div", root, "strip shelf");
+    bar.before(top);
+    btn(top, "Очистка сада", "Очистка", () => cleanup.showModal());
+    let choice = el("select", top);
+    choice.setAttribute("aria-label", "Конструкторы");
+    for (let a of ["＋ Конструкторы", "Дорожка", "Мост", "Ограда", "Вход"])
+      choice.add(new Option(a));
+    choice.onchange = () => {
+      let k = choice.selectedIndex - 1;
+      if (k < 0) return;
+      select();
+      builder.move = false;
+      builder.start(k);
+      choice.selectedIndex = 0;
+      note("Поставь точки на земле и нажми «Готово»");
+    };
+    let search = el("input", top);
+    search.type = "search";
+    search.placeholder = "Найти в саду";
+    let fav = false;
+    let star = btn(top, "Избранное", "☆", () => {
+      fav = !fav;
+      star.textContent = fav ? "★" : "☆";
+      filterRow();
+    });
+    btn(top, "В избранное или убрать", "± ★", () => {
+      let a = row.querySelector(".active");
+      if (!a && selection.length === 1)
+        a = row.querySelector('[data-tool="' + selection[0].type + '"]');
+      if (!a) return note("Выбери модель в каталоге");
+      let id = a.dataset.tool;
+      prefs.favorites = prefs.favorites.includes(id)
+        ? prefs.favorites.filter((x) => x !== id)
+        : [...prefs.favorites, id];
+      note(
+        prefs.favorites.includes(id)
+          ? "Добавлено в избранное"
+          : "Убрано из избранного",
+      );
+      filterRow();
+      queueSave();
+    });
+    let sz = el("input", top);
+    sz.type = "range";
+    sz.min = 1;
+    sz.max = 3;
+    sz.value = localStorage.getItem("gardenRows") || 1;
+    sz.title = "Высота каталога";
+    sz.oninput = () => {
+      row.style.setProperty("--rows", sz.value);
+      localStorage.setItem("gardenRows", sz.value);
+    };
+    sz.oninput();
+    let token = 0;
+    function filterRow() {
+      let visible = [...row.children].filter((b) => {
+        let id = b.dataset.tool;
+        b.hidden =
+          id === "delete" ||
+          (fav && !prefs.favorites.includes(id)) ||
+          (!fav &&
+            !search.value &&
+            category !== "Все" &&
+            categoryOf(id) !== category) ||
+          !b.title.toLowerCase().includes(search.value.toLowerCase());
+        return !b.hidden;
+      });
+      let ticket = ++token;
+      function page() {
+        if (!row.isConnected || ticket !== token) return;
+        let a = visible.splice(0, 8),
+          set = new Set(
+            a.map((b) => b.dataset.tool).filter((id) => !thumbs[id]),
+          );
+        if (set.size) createThumbs((id) => set.has(id));
+        for (let b of a)
+          if (!b.querySelector("img") && thumbs[b.dataset.tool]) {
+            b.querySelector("svg")?.remove();
+            let im = new Image();
+            im.src = thumbs[b.dataset.tool];
+            b.prepend(im);
+          }
+        if (visible.length) setTimeout(page, 130);
+      }
+      setTimeout(page, 20);
+    }
+    search.oninput = filterRow;
+    let menu = el("select", bar);
+    menu.setAttribute("aria-label", "Разделы каталога");
+    for (let b of [...bar.querySelectorAll("button")]) {
+      let name = b.textContent;
+      menu.add(new Option(name, name, false, category === name));
+      b.onclick = () => {
+        if (name === "Водоём") return setMode("water");
+        category = name;
+        menu.value = name;
+        search.value = "";
+        fav = false;
+        star.textContent = "☆";
+        bar
+          .querySelectorAll("button")
+          .forEach((x) => x.classList.toggle("active", x === b));
+        filterRow();
+      };
+    }
+    menu.onchange = () =>
+      bar.querySelectorAll("button")[menu.selectedIndex].click();
+    top.prepend(menu);
+    top.prepend(choice);
+    filterRow();
+  }
+  function materials(parent, o) {
+    let d = el("details", parent);
+    el("summary", d).textContent = "Материалы";
+    let row = el("div", d, "strip");
+    let edit = (key, value) => {
+      checkpoint(true);
+      o.coating = { ...o.coating, [key]: value };
+      finishSurface(o.mesh, o.coating, o.seed, rainMix);
+      queueSave();
+    };
+    for (let [key, arr] of [
+      ["wood", ["Кедр", "Орех", "Ясень"]],
+      ["stone", ["Скала", "Гладкий камень"]],
+      ["cloth", ["Лён", "Хлопок", "Бархат", "Сэйгайха"]],
+    ]) {
+      if (!o.mesh.children.some((m) => m.material?.name === key)) continue;
+      let s = el("select", row);
+      arr.forEach((v, i) => s.add(new Option(v, i)));
+      s.selectedIndex = o.coating?.[key] || 0;
+      s.onchange = () => edit(key, +s.value);
+    }
+    let tint = el("input", row);
+    tint.type = "color";
+    tint.value = o.coating?.tint || "#ffffff";
+    tint.onchange = () => edit("tint", tint.value);
+    for (let [key, t] of [
+      ["age", "Возраст"],
+      ["wet", "Влажность"],
+    ]) {
+      let l = el("label", row);
+      l.append(t);
+      let s = el("input", l);
+      s.type = "range";
+      s.value = o.coating?.[key] || 0;
+      s.onchange = () => edit(key, +s.value);
+    }
+    btn(row, "Исходный материал", "Сбросить", () => {
+      checkpoint(true);
+      o.coating = null;
+      finish();
+      paintBar();
+    });
+  }
+  let rail = el("div", document.body);
+  rail.id = "rail";
+  for (let [name, label, key, fn] of [
+    ["Выбор", "↖", "KeyV", () => select()],
+    ["Переместить", "✥", "KeyM", () => begin("move")],
+    ["Поворот", "↻", "KeyR", () => showField("Поворот")],
+    ["Размер", "⤢", "KeyS", () => showField("Размер")],
+    ["Копировать", "⧉", "KeyC", () => begin("copy")],
+    [
+      "Пипетка",
+      "pick",
+      "KeyI",
+      () => {
+        select();
+        action = "pipette";
+        note("Коснись образца");
+      },
+    ],
+    [
+      "Удаление",
+      "⌫",
+      "KeyX",
+      () => {
+        select();
+        action = "delete";
+        paintBar();
+      },
+    ],
+    ["Очистить сад", "⋯", "KeyB", () => cleanup.showModal()],
+  ]) {
+    btn(rail, name + " · " + key.slice(-1), label, fn).dataset.key = key;
+  }
+  function showField(name) {
+    let a = $('#editbar [aria-label="' + name + '"]');
+    if (!a) return note("Выбери предмет");
+    a.closest("details").open = true;
+    a.focus();
+  }
+  let settings = el("button", $(".top"));
+  settings.textContent = "⚙";
+  settings.title = "Настройки";
+  settings.onclick = () => {
+    monitor.open = !monitor.open;
+  };
+  document.body.append(monitor);
+  let grades = el("select", monitor);
+  ["Низкое", "Среднее", "Высокое", "Ультра"].forEach((v) =>
+    grades.add(new Option(v)),
+  );
+  grades.onchange = () => {
+    quality = grades.selectedIndex;
+    applyQuality();
+    queueSave();
+  };
+  let work = el("select", monitor);
+  ["Строительство · авто", "Полное качество", "Облегчённое"].forEach((v) =>
+    work.add(new Option(v)),
+  );
+  work.onchange = () => {
+    prefs.work = work.selectedIndex;
+    queueSave();
+  };
+  let power = el("label", monitor),
+    eco = el("input", power);
+  eco.type = "checkbox";
+  power.append("Экономия на телефоне");
+  eco.onchange = () => {
+    prefs.energy = eco.checked;
+    queueSave();
+  };
+  monitor.ontoggle = () => {
+    grades.selectedIndex = quality;
+    check.checked = prefs.auto;
+    eco.checked = prefs.energy;
+    work.selectedIndex = prefs.work;
+  };
+  function download(name, obj) {
+    if (!obj) return note("Копии пока нет");
+    let a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(obj, null, 1)], { type: "application/json" }),
+    );
+    a.download = name + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  btn(monitor, "Диагностика", "↓ Отчёт", () =>
+    download("Garden-051", {
+      version: "0.5.1",
+      diagnostics: info.textContent,
+      screen: [innerWidth, innerHeight],
+      browser: navigator.userAgent,
+    }),
+  );
+  btn(monitor, "Копия до очистки", "↓ До очистки", async () =>
+    download("Garden-backup", await load("before-clean-051")),
+  );
+  btn(monitor, "Очистка", "Очистить сад", () => cleanup.showModal());
+  let cleanup = el("dialog", document.body);
+  cleanup.id = "cleanup";
+  el("h3", cleanup).textContent = "Очистка сада";
+  let what = el("select", cleanup);
+  let targets = [
+    ...groups,
+    "Весь декор",
+    "Осушить водоёмы",
+    "Осушить и засыпать",
+    "Стереть узоры",
+    "Сбросить покрытия",
+    "Выровнять землю",
+    "Исходный рельеф",
+    "Пустой участок",
+  ];
+  targets.forEach((t, i) => what.add(new Option(t, i)));
+  what.value = 9;
+  let descClean = el("p", cleanup);
+  let keep = el("label", cleanup),
+    keepDesign = el("input", keep);
+  keepDesign.type = "checkbox";
+  keepDesign.checked = true;
+  keep.append("Сохранить оформление и настройки");
+  function cleanPlan() {
+    let k = +what.value,
+      all = k === 16,
+      arr = items.filter(
+        (o) => all || (!o.locked && (k === 9 || classify(o) === targets[k])),
+      ),
+      routes = builder.list.filter(
+        (r) => all || (!r.locked && (k === 9 || [5, 6, 7, 7][r.k] === k)),
+      );
+    keep.hidden = !all;
+    let ponds = living.state.ponds;
+    descClean.textContent =
+      (all
+        ? "Сброс удалит даже закреплённые предметы. "
+        : "Закреплённое останется. ") +
+      arr.length +
+      " предметов · " +
+      routes.length +
+      " конструкций" +
+      ([8, 10, 11, 16].includes(k) ? " · водоёмов " + ponds.length : "") +
+      ". Перед очисткой сохраним копию.";
+    return { k, all, arr, routes };
+  }
+  what.onchange = cleanPlan;
+  new MutationObserver(cleanPlan).observe(cleanup, {
+    attributes: true,
+    attributeFilter: ["open"],
+  });
+  btn(cleanup, "Закрыть", "Отмена", () => cleanup.close());
+  btn(
+    cleanup,
+    "Подтвердить очистку",
+    "Очистить",
+    async () => {
+      let { k, all, arr, routes } = cleanPlan(),
+        old = snapshot();
+      try {
+        await save(old, "before-clean-051");
+      } catch {
+        return alert("Копию сохранить не удалось. Сад не изменён.");
+      }
+      checkpoint();
+      if (all) {
+        undo.at(-1).resetAll = true;
+        let a = undo.slice();
+        builder.load();
+        initial(true);
+        undo = a;
+        if (!keepDesign.checked) {
+          design.load();
+          night = false;
+          quality = 1;
+          Object.assign(prefs, structuredClone(defaults));
+          wind.value = 0.45;
+          $("#wind").value = 0.45;
+          density = densitiesOf();
+          radius = 0.75;
+          strength = 0.025;
+          soft = 0.7;
+          applyQuality();
+          applyLight();
+        }
+      } else {
+        let more = items.filter(
+          (o) => routes.some((r) => r.id === o.deck?.id) && !arr.includes(o),
+        );
+        if (
+          more.length &&
+          confirm("Удалить и декор сверху? Отмена оставит его.")
+        )
+          arr.push(...more.filter((o) => !o.locked));
+        more.forEach((o) => {
+          if (o.locked) detach(o);
+          o.deck = null;
+        });
+        drop(arr);
+        builder.list = builder.list.filter((a) => !routes.includes(a));
+        let w = living.state;
+        if (k === 8) {
+          for (let v of w.reserve) {
+            v.fish = [];
+            v.decor = [];
+          }
+          for (let p of w.ponds) {
+            p.decor = [];
+            p.fish = [];
+          }
+        }
+        if (k === 10 || k === 11) {
+          for (let p of w.ponds) {
+            archive(w, p);
+            if (k === 11)
+              for (let j of Object.keys(p.cells)) terrain.h[j] = p.level;
+          }
+          w.ponds = [];
+        }
+        if (k === 12) {
+          w.sand.fill(128);
+          living.tex.needsUpdate = true;
+        }
+        if (k === 13)
+          terrain.weights.forEach((a, i) => a.fill(i === 0 ? 1 : 0));
+        if (k === 14) terrain.h.fill(0.03);
+        if (k === 15) terrain.h.set(terrain.original);
+        if (k >= 8 && k !== 9) {
+          living.reflow();
+          terrain.update();
+          refreshNature();
+          rebuildCollider();
+        }
+        builder.draw();
+        finish();
+      }
+      cleanup.close();
+      monitor.open = false;
+      setMode("view");
+      queueSave();
+      note("Готово · ↶ вернёт изменения");
+    },
+    true,
+  );
+  let defaults = structuredClone(prefs);
+  $("nav").insertBefore($("#design"), $("#camera"));
+  $("#design").addEventListener("click", () => {
+    if (!design.panel.hidden) setMode("view");
+  });
+
   let saved;
   try {
     saved = await load();
@@ -2525,6 +3233,8 @@ async function start() {
     console.warn("Storage unavailable", e);
   }
   if (saved?.v === 1 || saved?.v === 2) {
+    if (!saved.builder && !(await load("backup-before-051")))
+      await save(saved, "backup-before-051");
     if (!saved.design && !(await load("backup-before-050")))
       await save(saved, "backup-before-050");
     if (!saved.creative && !(await load("backup-before-043")))
@@ -2566,6 +3276,7 @@ async function start() {
     state: () => ({
       design: { ...design.settings },
       started,
+      routes: structuredClone(builder.list),
       mode,
       items: items.length,
       pending: pending.length,
@@ -2707,17 +3418,22 @@ async function start() {
           wind.value,
           night,
           design.settings,
-          camera.position.distanceTo(o.mesh.position),
+          camera.position.distanceTo(o.mesh.position) * (1 + pressure * 0.32),
         );
     tickEditor(now);
-    living.update(dt, now / 1000, night, quality, wind.value);
-    living.render(camera, quality, controls.target);
+    let rainTarget = living.state.settings.rain ? 1 : 0;
+    if (Math.abs(rainTarget - rainMix) > 0.002) {
+      rainMix +=
+        Math.sign(rainTarget - rainMix) *
+        Math.min(dt * 0.48, Math.abs(rainTarget - rainMix));
+      for (let o of items)
+        if (prop(o.type)) finishSurface(o.mesh, o.coating, o.seed, rainMix);
+    }
+    builder.tick(dt, night);
+    living.update(dt, now / 1000, night, Math.min(quality, 2), wind.value);
+    living.render(camera, Math.min(quality, 2), controls.target);
     renderer.shadowMap.autoUpdate = false;
-    if (
-      now - lastShadow > (prefs.auto && slow >= 2 ? 125 : 50) ||
-      stroke ||
-      drag
-    ) {
+    if (now - lastShadow > 50 + pressure * 28 || stroke || drag) {
       renderer.shadowMap.needsUpdate = true;
       lastShadow = now;
     }

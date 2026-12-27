@@ -28,7 +28,7 @@ export const colors = ["#956344", "#613e34", "#b04735", "#507873"];
 const cache = new Map(),
   mats = new Map(),
   pi = Math.PI;
-function surface(kind) {
+export function surface(kind) {
   if (mats.has(kind)) return mats.get(kind);
   const c = document.createElement("canvas");
   c.width = c.height = 128;
@@ -43,13 +43,23 @@ function surface(kind) {
     let v =
       kind === "wood"
         ? 233 +
-          10 * r +
-          11 * Math.sin(22 * b + 2 * Math.sin(a) + Math.sin(a * 3 + 2 * b)) +
+          13 * r +
+          21 * Math.sin(22 * b + 2 * Math.sin(a) + Math.sin(a * 3 + 2 * b)) +
           5 * Math.sin(b * 54 + Math.cos(a))
         : kind === "cloth"
           ? 236 + 9 * Math.sin(x * 1.57) + 9 * Math.cos(y * 1.57) + 5 * r
           : kind === "stone"
-            ? 228 + 17 * r + 8 * Math.sin(a * 7 + b * 4) * Math.cos(5 * b)
+            ? 222 +
+              23 * r -
+              54 *
+                Math.pow(
+                  Math.max(
+                    0,
+                    Math.sin(7 * a + 4 * b + Math.sin(3 * b) + 0.13 * r),
+                  ),
+                  90,
+                ) +
+              8 * Math.sin(a * 7 + b * 4) * Math.cos(5 * b)
             : 252;
     im.data.set([v, v, v, 255], i * 4);
   }
@@ -62,6 +72,12 @@ function surface(kind) {
     roughness: kind === "water" ? 0.14 : kind === "glaze" ? 0.4 : 0.9,
     side: T.DoubleSide,
   });
+  m.name = kind;
+  if (["wood", "stone", "cloth"].includes(kind)) {
+    m.bumpMap = map;
+    m.bumpScale = kind === "stone" ? 0.045 : 0.024;
+    m.roughnessMap = map;
+  }
   mats.set(kind, m);
   return m;
 }
@@ -102,7 +118,21 @@ function build(k, v) {
     let color = new T.Color(c),
       p = g.attributes.position,
       arr = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) color.toArray(arr, i * 3);
+    for (let i = 0; i < p.count; i++) {
+      let u = g.attributes.uv.getX(i),
+        v = g.attributes.uv.getY(i),
+        edge = Math.min(u, v, 1 - u, 1 - v);
+      let shade =
+        kind === "wood"
+          ? 0.99 - 0.13 * Math.exp(-Math.abs(edge) * 24)
+          : kind === "stone"
+            ? 0.95 + 0.045 * Math.sin(p.getX(i) * 8 + p.getZ(i) * 9)
+            : 1;
+      color
+        .clone()
+        .multiplyScalar(shade)
+        .toArray(arr, i * 3);
+    }
     g.setAttribute("color", new T.BufferAttribute(arr, 3));
     if (!parts.has(key)) parts.set(key, []);
     parts.get(key).push(g);
@@ -189,7 +219,34 @@ function build(k, v) {
         0,
         -0.12,
       );
-    box(cloth, 0, 0.46, 0.014, w - 0.18, 0.14, d - 0.09, 0.06);
+    let pad = new RoundedBoxGeometry(w - 0.18, 0.14, d - 0.09, 4, 0.063),
+      pv = pad.attributes.position;
+    for (let f = 0; f < pv.count; f++) {
+      let x = pv.getX(f),
+        z = pv.getZ(f),
+        y = pv.getY(f);
+      let edge = Math.min(
+        (w - 0.18) / 2 - Math.abs(x),
+        (d - 0.09) / 2 - Math.abs(z),
+      );
+      pv.setY(
+        f,
+        y +
+          Math.max(0, y / 0.07) *
+            (0.018 * (1 - Math.exp(-edge * 18)) +
+              0.0045 * Math.sin(68 * x + 12 * z) * Math.exp(-edge * 22)),
+      );
+    }
+    pad.computeVertexNormals();
+    put(pad, cloth, 0, 0.46, 0.014);
+    for (let sign of both)
+      tube(
+        accent,
+        0.005,
+        [sign * (w / 2 - 0.117), 0.46, -d / 2 + 0.116],
+        [sign * (w / 2 - 0.089), 0.465, 0],
+        [sign * (w / 2 - 0.117), 0.46, d / 2 - 0.06],
+      );
     if (k === "lounge")
       box(accent, 0, 0.73, -0.235, 0.71, 0.52, 0.18, 0.088, 0, -0.19);
     layer = "detail";
@@ -695,6 +752,7 @@ export function craft(k, v) {
 }
 export function disposeProp(g) {
   g.traverse((m) => {
+    if (m.userData.privateMat) m.material.dispose();
     if (m.isSprite && ["halo", "smoke"].includes(m.name)) m.material.dispose();
   });
 }
@@ -734,4 +792,64 @@ export function animateProp(o, t, wind, night, style, distance) {
         break;
       }
     }
+}
+let pattern;
+export function finishSurface(g, s = {}, seed = 0, rain = 0) {
+  s ??= {};
+  for (let m of g.children) {
+    let k = m.material?.name;
+    if (!["wood", "stone", "cloth", "glaze"].includes(k) || m.name === "bulb")
+      continue;
+    let base = surface(k);
+    if (!m.userData.privateMat) {
+      m.material = base.clone();
+      m.userData.privateMat = true;
+    }
+    let a = m.material,
+      age = (s.age || 0) / 100,
+      wet = Math.max((s.wet || 0) / 100, rain * 0.74);
+    a.map = base.map;
+    if (k === "cloth" && s.cloth === 3) {
+      if (!pattern) {
+        let c = document.createElement("canvas");
+        c.width = c.height = 256;
+        let ctx = c.getContext("2d");
+        ctx.fillStyle = "#ffedd5";
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.strokeStyle = "#856847";
+        ctx.lineWidth = 2;
+        for (let y = 0; y <= 288; y += 16)
+          for (let x = (y % 32 ? 32 : 0) - 64; x < 321; x += 64)
+            for (let r = 6; r <= 32; r += 6) {
+              ctx.beginPath();
+              ctx.arc(x, y, r, Math.PI, 2 * Math.PI);
+              ctx.stroke();
+            }
+        pattern = new T.CanvasTexture(c);
+        pattern.wrapS = pattern.wrapT = T.RepeatWrapping;
+      }
+      a.map = pattern;
+    }
+    a.color.set(s.tint || "#ffffff");
+    if (k === "wood")
+      a.color
+        .multiply(new T.Color(["#fff9ef", "#b99280", "#fff2da"][s.wood || 0]))
+        .multiplyScalar(s.wood === 2 ? 1.48 : 1);
+    a.color.multiplyScalar(
+      (1 + 0.045 * Math.sin(seed * 31)) * (1 - age * 0.32 - wet * 0.17),
+    );
+    a.roughness =
+      (k === "stone"
+        ? s.stone
+          ? 0.54
+          : 0.97
+        : k === "cloth"
+          ? [1, 0.89, 0.97, 0.94][s.cloth || 0]
+          : k === "glaze"
+            ? 0.44
+            : 0.87) -
+      0.31 * wet;
+    a.bumpScale =
+      (k === "stone" && s.stone ? 0.007 : base.bumpScale) * (1 + age);
+  }
 }
