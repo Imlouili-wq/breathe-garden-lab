@@ -18,3 +18,19 @@ header{display:grid;grid-template-columns:1fr auto;align-items:center;gap:7px;to
 #editbar .strip button svg{display:block;margin:auto}#editbar .strip button{display:grid;place-items:center}
 #tools #editbar .sliders{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(min-width:740px){#editbar .strip{justify-content:safe center}#tools #editbar .sliders{grid-template-columns:repeat(5,minmax(0,1fr))}}
+#appearance{position:fixed;right:12px;top:calc(65px + env(safe-area-inset-top));z-index:80;border-radius:22px;padding:14px;width:min(360px,calc(100vw - 24px));max-height:76dvh;overflow:auto;background:#fffdf3f5;box-shadow:0 10px 52px #1c30263d;color:#324834;backdrop-filter:blur(16px);touch-action:pan-y}
+#appearance div{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+#appearance>div:first-child{justify-content:space-between;font:19px Georgia;margin-bottom:8px}
+#appearance button{font:12px system-ui;min-height:36px;border-radius:12px;color:#36513e;background:#e8ecdf;box-shadow:none;padding:7px 10px;border:0}
+#appearance>div:first-child button{font-size:21px;padding:1px 11px}
+#appearance button[aria-pressed=true]{color:white;background:#43674f}
+#appearance .tabs{margin-bottom:12px}
+#appearance .tabs button{flex:1}
+#appearance .places{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+#appearance img{width:100%;display:block;border-radius:9px;margin-bottom:5px}
+#appearance .places button{padding:4px 4px 7px;overflow:hidden}
+#appearance small{display:block;letter-spacing:1px;margin:15px 0 6px}
+#appearance label{display:flex;justify-content:space-between;font-size:13px;margin:13px 0;align-items:center}
+#appearance input{width:47%;accent-color:#537757;touch-action:none}
+@media(max-width:390px){header .top button{width:31px}header h1{font-size:16px}}
+@media(max-height:650px){footer:has(#editbar){max-height:32dvh}footer:has(#editbar) .foothead{position:sticky;top:0;background:var(--glass);z-index:2}#tools:has(#editbar) .toolrow button{min-height:44px}#tools:has(#editbar) .toolrow img{height:28px;width:28px}}

@@ -1,3 +1,16 @@
+import {
+  catalog,
+  sections,
+  prop,
+  craft,
+  bounds,
+  colors,
+  animateProp,
+  disposeProp,
+} from "./workshop.js";
+import { Design } from "./design.js";
+const hasColor = (k) => prop(k) || plantColor(k),
+  paletteFor = (k) => (prop(k) ? colors : plantPalette(k));
 import { centre, transform, validate } from "./creative.js";
 import * as T from "three";
 import { isSharedResource, cascade, koi } from "./water-art.js";
@@ -23,8 +36,8 @@ import {
   plantCollider,
   wind,
   windTime,
-  paletteFor,
-  hasColor,
+  paletteFor as plantPalette,
+  hasColor as plantColor,
   defaultVariant,
 } from "./art.js";
 import { load, save } from "./storage.js";
@@ -78,14 +91,6 @@ async function start() {
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.radius = 3;
   scene.add(sun);
-  let floor = new T.Mesh(
-    new T.PlaneGeometry(200, 200),
-    new T.MeshStandardMaterial({ color: "#bccdb6", roughness: 1 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -1.52;
-  floor.receiveShadow = true;
-  scene.add(floor);
   const world = new R.World({ x: 0, y: -9.81, z: 0 });
   let physicsDirty = true;
   let terrain = new Terrain(),
@@ -155,6 +160,10 @@ async function start() {
     );
   const earth = new EarthSide();
   scene.add(earth.group);
+  const design = new Design(scene, sun, hemi, earth, renderer, () => {
+    applyLight();
+    queueSave();
+  });
   const micro = new MicroNature(scene);
   function refreshNature() {
     earth.update(terrain);
@@ -251,6 +260,7 @@ async function start() {
   function removeItem(o) {
     physicsDirty = true;
     scene.remove(o.mesh);
+    if (prop(o.type)) disposeProp(o.mesh);
     if (o.contact) {
       scene.remove(o.contact);
       o.contact.geometry.dispose();
@@ -281,8 +291,9 @@ async function start() {
       let [r, h, y] = plantCollider(type);
       return { r: r * size, h: h * size, y: y * size };
     }
-    let a =
-      type === "rock"
+    let a = prop(type)
+      ? bounds(type, v)
+      : type === "rock"
         ? rockBounds[v % 6] || rockBounds[0]
         : type === "lantern"
           ? [0.32, 0.78, 0.32]
@@ -309,6 +320,7 @@ async function start() {
   });
   function updateContact(o) {
     if (!o.contact) return;
+    o.contact.visible = !o.support ? Math.abs(o.lift || 0) < 0.09 : true;
     let a = o.contact.geometry.attributes.position,
       uv = o.contact.geometry.attributes.uv,
       x = o.mesh.position.x,
@@ -318,7 +330,12 @@ async function start() {
       let u = x + (uv.getX(i) - 0.5) * 2 * r,
         v = z + (uv.getY(i) - 0.5) * 2 * r;
       if (!inside(u, v)) [u, v] = fit(u, v, 0);
-      a.setXYZ(i, u, terrain.height(u, v) + 0.016, v);
+      a.setXYZ(
+        i,
+        u,
+        o.support ? o.mesh.position.y + 0.003 : terrain.height(u, v) + 0.016,
+        v,
+      );
     }
     a.needsUpdate = true;
     o.contact.geometry.computeBoundingSphere();
@@ -375,9 +392,10 @@ async function start() {
       seed,
       anim: animate ? 0 : 1,
     };
-    if (isPlant(type) || type === "rock") {
-      let r =
-        type === "rock"
+    if (prop(type) || isPlant(type) || type === "rock") {
+      let r = prop(type)
+        ? Math.max(...bounds(type, variant).filter((_, i) => i !== 1))
+        : type === "rock"
           ? (rockBounds[variant % 6] || rockBounds[0])[0]
           : plantCollider(type)[0];
       o.contactRadius = (r + 0.055) * size;
@@ -395,6 +413,7 @@ async function start() {
     return {
       v: 2,
       creative: 1,
+      design: { ...design.settings },
       prefs: structuredClone(prefs),
       botanical: 1,
       living: living.snapshot(),
@@ -465,6 +484,7 @@ async function start() {
       terrain.original.set(s.original);
       s.weights.forEach((w, i) => terrain.weights[i].set(w));
     }
+    design.load(s.design);
     living.load(s.living);
     terrain.update();
     rebuildCollider();
@@ -537,7 +557,7 @@ async function start() {
       items = restored;
       change(items, entry.decor);
       applyLight();
-    } else loadSnapshot(entry);
+    } else loadSnapshot({...entry,design:design.settings});
     Object.assign(prefs, keepPrefs);
     if (living.state.ponds.some((p) => p.id === selected))
       living.selected = selected;
@@ -572,20 +592,13 @@ async function start() {
     queueSave();
   }
   function applyLight() {
-    let c = night ? "#192d40" : "#dce6d5";
-    scene.background.set(c);
-    scene.fog.color.set(c);
-    floor.material.color.set(night ? "#263d45" : "#bccdb6");
-    hemi.color.set(night ? "#9bbbe9" : "#fff1d2");
-    hemi.intensity = night ? 1.05 : 2.05;
-    sun.color.set(night ? "#a7c7ff" : "#fff0d3");
-    sun.intensity = night ? 1.15 : 3.1;
+    design.light(night);
     for (let o of items)
       if (o.type === "lantern") {
         let b = o.mesh.userData.bulb;
-        b.material.emissiveIntensity = night ? 2.2 : 0;
+        b.material.emissiveIntensity = night ? 2.2 * design.settings.glow : 0;
       }
-    document.body.classList.toggle("dark", night);
+    document.body.classList.toggle("dark", night || design.settings.env===3);
     $("#night").innerHTML = icon(night ? "sun" : "moon");
   }
   let framed = false;
@@ -595,7 +608,7 @@ async function start() {
     renderer.setSize(w, h);
     camera.aspect = w / h;
     if (!framed) {
-      let dist = Math.max(26, 18 / Math.max(0.4, camera.aspect));
+      let dist = Math.max(26, 19 / Math.max(0.4, camera.aspect));
       camera.position
         .sub(controls.target)
         .normalize()
@@ -682,6 +695,7 @@ async function start() {
     "moss",
   ];
   function model(type, variant) {
+    if (prop(type)) return craft(type, variant);
     if (!aquaticDecor.includes(type)) return makeDecor(type, variant);
     let group = new T.Group();
     group.add(waterObject(type));
@@ -695,12 +709,13 @@ async function start() {
     ["rock4", "Плоский", 4],
     ["rock5", "Камушек", 5],
     ...plantCatalog,
+    ...catalog,
     ["lantern", "Фонарь", 0],
     ["plank", "Дощечка", 0],
     ["delete", "Удалить", 0],
   ];
   const categoryOf = (id) =>
-    plantCatalog.find((a) => a[0] === id)?.[3] ||
+    [...catalog, ...plantCatalog].find((a) => a[0] === id)?.[3] ||
     (id.startsWith("rock")
       ? "Камни"
       : id === "lantern"
@@ -735,7 +750,7 @@ async function start() {
         if (id === "delete") continue;
         let ob = id.startsWith("pond-")
           ? waterObject(id.slice(5))
-          : makeDecor(id.startsWith("rock") ? "rock" : id, v);
+          : model(id.startsWith("rock") ? "rock" : id, v);
         sc.add(ob);
         let b = new T.Box3().setFromObject(ob),
           c = b.getCenter(new T.Vector3()),
@@ -747,6 +762,7 @@ async function start() {
         r.render(sc, ca);
         thumbs[id] = r.domElement.toDataURL();
         sc.remove(ob);
+        if (prop(id)) disposeProp(ob);
       }
     } catch (e) {
       console.warn("Thumbnails", e);
@@ -758,6 +774,7 @@ async function start() {
   function clearPreview() {
     if (preview) {
       scene.remove(preview);
+      preview.children.forEach(disposeProp);
       if (preview.userData.waterDraft)
         preview.traverse((m) => {
           if (m.isMesh && !m.userData.edge) {
@@ -833,7 +850,7 @@ async function start() {
     let p = $("#bonsaiPalette");
     if (!p) return;
     p.replaceChildren();
-    p.hidden = !isPlant(tool);
+    p.hidden = !isPlant(tool) && !prop(tool);
     if (p.hidden) return;
     let c = paletteFor(tool);
     if (hasColor(tool))
@@ -862,7 +879,10 @@ async function start() {
     input.step = 0.05;
     input.value = placeSize;
     input.id = "plantSize";
-    input.setAttribute("aria-label", "Размер растения");
+    input.setAttribute(
+      "aria-label",
+      prop(tool) ? "Размер предмета" : "Размер растения",
+    );
     let out = document.createElement("span");
     out.textContent = Math.round(placeSize * 100) + "%";
     input.oninput = () => {
@@ -1017,6 +1037,7 @@ async function start() {
           "Камни",
           "Свет",
           "Дорожки",
+          ...sections,
         ]) {
           let b = document.createElement("button");
           b.textContent = name;
@@ -1815,11 +1836,17 @@ async function start() {
     list.forEach((o, i) => {
       let d = a[i];
       if (o.variant !== d.variant) {
-        const fresh = makeDecor(o.type, d.variant);
-        o.mesh.children.forEach((m, j) => {
-          if (fresh.children[j]?.material)
-            m.material = fresh.children[j].material;
-        });
+        const fresh = model(o.type, d.variant);
+        if (prop(o.type)) {
+          disposeProp(o.mesh);
+          o.mesh.clear();
+          o.mesh.add(...fresh.children.slice());
+          o.mesh.userData = fresh.userData;
+        } else
+          o.mesh.children.forEach((m, j) => {
+            if (fresh.children[j]?.material)
+              m.material = fresh.children[j].material;
+          });
       }
       if (o.size !== d.size) {
         if (o.contact) o.contactRadius *= d.size / o.size;
@@ -2146,7 +2173,7 @@ async function start() {
   function tickEditor(now) {
     let lights = night
       ? items
-          .filter((o) => o.type === "lantern")
+          .filter((o) => o.mesh.userData.bulb)
           .sort(
             (a, b) =>
               a.mesh.position.distanceToSquared(controls.target) -
@@ -2162,7 +2189,12 @@ async function start() {
         l.position.copy(o.mesh.userData.bulb.getWorldPosition(new T.Vector3()));
         l.userData.id = o.id;
       }
-      l.intensity += ((active ? 8 : 0) - l.intensity) * 0.2;
+      l.intensity +=
+        ((active
+          ? (o.type === "candles" ? 1.25 : 8) * design.settings.glow
+          : 0) -
+          l.intensity) *
+        0.2;
     });
     handles.hidden =
       mode !== "build" ||
@@ -2399,7 +2431,7 @@ async function start() {
   }
   btn(options, "Скачать резервную копию", "↓ Скачать", () => {
     let a = document.createElement("a");
-    a.download = "Garden-0.4.3.json";
+    a.download = "Garden-0.5.0.json";
     a.href = URL.createObjectURL(
       new Blob([JSON.stringify(snapshot())], { type: "application/json" }),
     );
@@ -2493,6 +2525,8 @@ async function start() {
     console.warn("Storage unavailable", e);
   }
   if (saved?.v === 1 || saved?.v === 2) {
+    if (!saved.design && !(await load("backup-before-050")))
+      await save(saved, "backup-before-050");
     if (!saved.creative && !(await load("backup-before-043")))
       await save(saved, "backup-before-043");
     if (saved.living?.aquatic !== 2 && !(await load("backup-before-water-042")))
@@ -2530,6 +2564,7 @@ async function start() {
   setMode("view");
   window.__gardenLabTest = {
     state: () => ({
+      design: { ...design.settings },
       started,
       mode,
       items: items.length,
@@ -2663,6 +2698,17 @@ async function start() {
     windTime.value = now / 1000;
     controls.update();
     if (batchDirty) batchRocks();
+    design.tick(now / 1000, wind.value, camera);
+    for (let o of items)
+      if (prop(o.type))
+        animateProp(
+          o,
+          now / 1000,
+          wind.value,
+          night,
+          design.settings,
+          camera.position.distanceTo(o.mesh.position),
+        );
     tickEditor(now);
     living.update(dt, now / 1000, night, quality, wind.value);
     living.render(camera, quality, controls.target);
