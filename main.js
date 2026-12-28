@@ -1,3 +1,4 @@
+import {loadCat} from "./feline.js"
 import { Builder, curve } from "./builder.js";
 import { finishSurface } from "./workshop.js";
 import "./studio.css";
@@ -55,6 +56,7 @@ import { sizeOf, seedOf, migrateItem, densitiesOf } from "./botanical-state.js";
 const $ = (s) => document.querySelector(s),
   status = $("#status");
 async function start() {
+  await loadCat();
   await R.init();
   const scene = new T.Scene();
   scene.background = new T.Color("#dce6d5");
@@ -2906,7 +2908,7 @@ async function start() {
   }
   btn(options, "Скачать резервную копию", "↓ Скачать", () => {
     let a = document.createElement("a");
-    a.download = "Garden-0.6.0.json";
+    a.download = "Garden-0.6.1.json";
     a.href = URL.createObjectURL(
       new Blob([JSON.stringify(snapshot())], { type: "application/json" }),
     );
@@ -3412,7 +3414,7 @@ async function start() {
   }
   btn(monitor, "Диагностика", "↓ Отчёт", () =>
     download("Garden-051", {
-      version: "0.6.0",
+      version: "0.6.1",
       diagnostics: info.textContent,
       screen: [innerWidth, innerHeight],
       browser: navigator.userAgent,

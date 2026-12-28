@@ -1,3 +1,6 @@
+import { loadCat } from "./feline.js";
+import fs from "node:fs";
+await loadCat(Uint8Array.from(fs.readFileSync("Moti.glb")).buffer);
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Trail, coord, key } from "./trail.js";
@@ -115,11 +118,72 @@ test("valid mesh coordinates and tail weights across coats, ages and actions", (
           assert(b.skinIndex.array.every((j) => j < m.skeleton.bones.length));
           for (let j = 0; j < b.position.count; j++)
             assert(
-              Math.abs(1 - b.skinWeight.getX(j) - b.skinWeight.getY(j)) <
-                0.0001,
+              Math.abs(
+                1 -
+                  b.skinWeight.getX(j) -
+                  b.skinWeight.getY(j) -
+                  b.skinWeight.getZ(j) -
+                  b.skinWeight.getW(j),
+              ) < 0.0001,
             );
         }
       });
       dispose(rig.root);
     }
+});
+
+import { moves } from "./motion.js";
+test("Living Cat — actual skin, transitions, eyelids and terrain samples", () => {
+  const cat = feline({
+    age: 1,
+    body: 1,
+    fur: 1,
+    coat: 4,
+    left: 4,
+    right: 4,
+    wear: 0,
+    trait: 1,
+  });
+  assert.equal(Object.keys(cat.bones).length, 43);
+  assert.equal(moves.length, 37);
+  const surface = new Set();
+  const floor = (x, z) => {
+    surface.add(Math.sign(x) + ":" + Math.sign(z));
+    return x * 0.04 + z * 0.02;
+  };
+  let t = 0,
+    closing = 0;
+  for (const action of [
+    ...moves,
+    "За ушком",
+    "Подбородок",
+    "Спит",
+    "Пьёт",
+    "Облизывается",
+  ]) {
+    for (let i = 0; i < 60; i++) {
+      t += 1 / 30;
+      cat.pose(t, 1 / 30, action, 2, floor);
+      cat.root.updateMatrixWorld(true);
+      for (const b of Object.values(cat.bones)) {
+        assert(b.matrixWorld.elements.every(Number.isFinite), action);
+        assert(Math.abs(1 - b.quaternion.length()) < 1e-5, action);
+      }
+      closing = Math.max(closing, cat.face[0].morphTargetInfluences[0]);
+    }
+  }
+  assert(closing > 0.97);
+  assert(surface.size >= 4);
+  dispose(cat.root);
+});
+test("Living Cat — saved GLB contains skin and animation data", () => {
+  const data = fs.readFileSync("Moti.glb");
+  assert.equal(data.readUInt32LE(8), data.length);
+  const gltf = JSON.parse(
+    data.subarray(20, 20 + data.readUInt32LE(12)).toString(),
+  );
+  assert.equal(gltf.skins[0].joints.length, 43);
+  assert.equal(gltf.animations.length, 16);
+  for (const a of gltf.animations) assert(a.channels.length > 10);
+  assert(gltf.images.every((i) => i.bufferView != null));
 });

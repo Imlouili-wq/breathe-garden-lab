@@ -14,10 +14,10 @@ export function portrait(p, angle = 0.32) {
   l.position.set(3, 5, 4);
   scene.add(l);
   cat.root.rotation.y = angle;
-  cat.root.scale.setScalar(p.age ? 1 : 0.94);
+  cat.root.scale.setScalar(p.age ? 1 : 1.24);
   camera.position.set(0, 1.14, 4);
   camera.lookAt(0, 0.355, -0.1);
-  cat.pose(1, 0.5, "Сидит");
+  cat.pose(1, 0.5, "Осматривается");
   renderer.render(scene, camera);
   let img = document.createElement("img");
   img.src = renderer.domElement.toDataURL();
